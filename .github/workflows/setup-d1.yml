@@ -7,7 +7,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: diada-d1-provision-{github.ref}
+  group: diada-d1-provision-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
