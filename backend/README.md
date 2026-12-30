@@ -6,8 +6,8 @@ Cloudflare Worker + D1 foundation для общего сайта и будуще
 - [x] Начальная D1-схема пользователей, ролей, лора и читательских функций.
 - [x] Публичный GET API для опубликованного канона.
 - [x] Health endpoint.
-- [ ] Регистрация / вход / восстановление пароля.
-- [ ] Безопасные сессии и проверка ролей.
+- [x] Базовая регистрация / вход / проверка профиля / выход (email recovery пока не готов).
+- [x] Базовые серверные сессии и чтение назначенных ролей (требуют security review перед production).
 - [ ] Авторская CRUD-панель и публикация.
 - [ ] Перенос существующего статического контента в D1.
 - [ ] Подключение сайта к API.
@@ -22,6 +22,9 @@ Cloudflare Worker + D1 foundation для общего сайта и будуще
 Публичный API показывает только visibility=public, canon_status=canon и deleted_at=NULL.
 
 ## Подготовка Cloudflare
+См. подробную инструкцию: `CLOUDFLARE_D1_SETUP.md`. В папке также есть `package.json` и `tsconfig.json` для Wrangler/TypeScript.
+
+
 1. Создать D1 database diada-db.
 2. Установить Wrangler в локальном окружении: npm install -D wrangler.
 3. Указать реальный D1 ID в wrangler.toml.
