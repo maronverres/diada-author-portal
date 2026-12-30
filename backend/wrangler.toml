@@ -1,0 +1,14 @@
+name = "diada-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-30"
+
+# Setup before deploy:
+# Create D1 database diada-db, replace database_id, set APP_ORIGIN.
+# Apply migrations with: npx wrangler d1 migrations apply diada-db --remote
+# Deploy only after authentication and access controls are implemented and tested.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "diada-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "schema"
