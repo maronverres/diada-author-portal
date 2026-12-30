@@ -11,6 +11,75 @@ function corsHeaders(request: Request, env: Env): HeadersInit {
   }
   return {};
 }
+const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const unb64 = (value: string) => Uint8Array.from(atob(value.replace(/-/g,"+").replace(/_/g,"/")), c => c.charCodeAt(0));
+const randomBytes = (size: number) => crypto.getRandomValues(new Uint8Array(size));
+const sha256 = async (value: string) => b64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))));
+const nowIso = () => new Date().toISOString();
+const addMinutes = (mins: number) => new Date(Date.now() + mins * 60_000).toISOString();
+const addDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+const id = (prefix: string) => prefix + "_" + crypto.randomUUID().replace(/-/g,"");
+
+async function passwordHash(password: string): Promise<string> {
+  const iterations = 120_000;
+  const salt = randomBytes(16);
+  const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, material, 256);
+  return ["pbkdf2-sha256", iterations, b64(salt), b64(new Uint8Array(bits))].join("$");
+}
+async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const parts = stored.split("$");
+  if (parts.length !== 4 || parts[0] !== "pbkdf2-sha256") return false;
+  const iterations = Number(parts[1]);
+  if (!Number.isInteger(iterations) || iterations < 100_000 || iterations > 500_000) return false;
+  const salt = unb64(parts[2]);
+  const expected = unb64(parts[3]);
+  const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, material, 256));
+  if (bits.length !== expected.length) return false;
+  let diff = 0;
+  for (let i=0;i<bits.length;i++) diff |= bits[i] ^ expected[i];
+  return diff === 0;
+}
+function bearer(request: Request): string | null {
+  const value = request.headers.get("Authorization") || "";
+  const match = value.match(/^Bearer\s+([A-Za-z0-9_-]{32,})$/i);
+  return match ? match[1] : null;
+}
+async function currentUser(request: Request, env: Env) {
+  const token = bearer(request);
+  if (!token) return null;
+  const tokenHash = await sha256(token);
+  return env.DB.prepare(
+    "SELECT u.id,u.email,u.display_name,u.account_status,s.id AS session_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND u.account_status='active' LIMIT 1"
+  ).bind(tokenHash, nowIso()).first<{id:string;email:string;display_name:string|null;account_status:string;session_id:string}>();
+}
+async function issueSession(request: Request, env: Env, userId: string) {
+  const token = b64(randomBytes(32));
+  const tokenHash = await sha256(token);
+  await env.DB.prepare("INSERT INTO sessions(id,user_id,token_hash,expires_at,user_agent) VALUES(?,?,?,?,?)")
+    .bind(id("ses"), userId, tokenHash, addDays(30), request.headers.get("User-Agent")?.slice(0,250) || null).run();
+  return token;
+}
+async function rateLimited(request: Request, env: Env): Promise<boolean> {
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const key = await sha256("diada-auth:" + ip);
+  const row = await env.DB.prepare("SELECT attempt_count,window_started_at,blocked_until FROM auth_rate_limits WHERE key_hash=?").bind(key).first<{attempt_count:number;window_started_at:string;blocked_until:string|null}>();
+  const now = Date.now();
+  if (row?.blocked_until && Date.parse(row.blocked_until) > now) return true;
+  if (!row || now - Date.parse(row.window_started_at) > 15 * 60_000) {
+    await env.DB.prepare("INSERT INTO auth_rate_limits(key_hash,attempt_count,window_started_at,blocked_until) VALUES(?,1,?,NULL) ON CONFLICT(key_hash) DO UPDATE SET attempt_count=1,window_started_at=excluded.window_started_at,blocked_until=NULL").bind(key,nowIso()).run();
+    return false;
+  }
+  const count = row.attempt_count + 1;
+  await env.DB.prepare("UPDATE auth_rate_limits SET attempt_count=?,blocked_until=? WHERE key_hash=?")
+    .bind(count, count >= 12 ? addMinutes(15) : null, key).run();
+  return count >= 12;
+}
+async function authResponse(request: Request, env: Env, user: {id:string;email:string;display_name:string|null}) {
+  const token = await issueSession(request,env,user.id);
+  return json({ user: { id:user.id,email:user.email,display_name:user.display_name,role:"reader" }, access_token:token, token_type:"Bearer", expires_in:30*24*60*60 });
+}
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -18,33 +87,85 @@ export default {
     const cors = corsHeaders(request, env);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
 
-    if (url.pathname === "/api/health" && request.method === "GET")
-      return json({ ok: true, service: "diada-api", stage: "foundation" }, 200, cors);
+    try {
+      if (url.pathname === "/api/health" && request.method === "GET")
+        return json({ ok: true, service: "diada-api", stage: "auth-foundation" }, 200, cors);
 
-    // Readers can only retrieve entries explicitly published as public canon.
-    if (url.pathname === "/api/lore" && request.method === "GET") {
-      const type = url.searchParams.get("type");
-      const q = url.searchParams.get("q");
-      const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 30), 1), 100);
-      let sql = "SELECT id,slug,entry_type,title,summary,body_markdown,canon_status,published_at,updated_at FROM lore_entries WHERE visibility='public' AND canon_status='canon' AND deleted_at IS NULL";
-      const bindings: (string | number)[] = [];
-      if (type) { sql += " AND entry_type = ?"; bindings.push(type); }
-      if (q) { sql += " AND (title LIKE ? OR summary LIKE ? OR body_markdown LIKE ?)"; const term = "%" + q.slice(0,100) + "%"; bindings.push(term,term,term); }
-      sql += " ORDER BY updated_at DESC LIMIT ?"; bindings.push(limit);
-      const result = await env.DB.prepare(sql).bind(...bindings).all();
-      return json({ items: result.results, count: result.results.length }, 200, cors);
+      if (url.pathname === "/api/auth/register" && request.method === "POST") {
+        if (await rateLimited(request,env)) return json({error:"too_many_attempts"},429,cors);
+        const body = await request.json() as {email?:string;password?:string;display_name?:string};
+        const email = String(body.email || "").trim().toLowerCase();
+        const password = String(body.password || "");
+        const displayName = String(body.display_name || "").trim().slice(0,80) || null;
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
+          return json({error:"invalid_email"},400,cors);
+        if (password.length < 12 || password.length > 128)
+          return json({error:"weak_password",message:"Password must be 12-128 characters."},400,cors);
+        const exists = await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first();
+        if (exists) return json({error:"account_exists"},409,cors);
+        const userId = id("usr");
+        const hash = await passwordHash(password);
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO users(id,email,display_name) VALUES(?,?,?)").bind(userId,email,displayName),
+          env.DB.prepare("INSERT INTO user_credentials(user_id,password_hash) VALUES(?,?)").bind(userId,hash),
+          env.DB.prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?, 'role_reader')").bind(userId),
+          env.DB.prepare("INSERT INTO user_preferences(user_id) VALUES(?)").bind(userId),
+        ]);
+        return authResponse(request,env,{id:userId,email,display_name:displayName});
+      }
+
+      if (url.pathname === "/api/auth/login" && request.method === "POST") {
+        if (await rateLimited(request,env)) return json({error:"too_many_attempts"},429,cors);
+        const body = await request.json() as {email?:string;password?:string};
+        const email = String(body.email || "").trim().toLowerCase();
+        const password = String(body.password || "");
+        const row = await env.DB.prepare("SELECT u.id,u.email,u.display_name,u.account_status,c.password_hash FROM users u JOIN user_credentials c ON c.user_id=u.id WHERE u.email=? LIMIT 1")
+          .bind(email).first<{id:string;email:string;display_name:string|null;account_status:string;password_hash:string}>();
+        const valid = row && row.account_status === "active" && await verifyPassword(password,row.password_hash);
+        if (!valid) return json({error:"invalid_credentials"},401,cors);
+        return authResponse(request,env,{id:row.id,email:row.email,display_name:row.display_name});
+      }
+
+      if (url.pathname === "/api/auth/me" && request.method === "GET") {
+        const user = await currentUser(request,env);
+        if (!user) return json({error:"unauthorized"},401,cors);
+        const roles = await env.DB.prepare("SELECT r.role_key FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=?").bind(user.id).all<{role_key:string}>();
+        return json({user:{id:user.id,email:user.email,display_name:user.display_name,roles:roles.results.map(r=>r.role_key)}},200,cors);
+      }
+
+      if (url.pathname === "/api/auth/logout" && request.method === "POST") {
+        const token = bearer(request);
+        if (token) await env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(nowIso(),await sha256(token)).run();
+        return json({ok:true},200,cors);
+      }
+
+      // Readers can only retrieve entries explicitly published as public canon.
+      if (url.pathname === "/api/lore" && request.method === "GET") {
+        const type = url.searchParams.get("type");
+        const q = url.searchParams.get("q");
+        const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 30), 1), 100);
+        let sql = "SELECT id,slug,entry_type,title,summary,body_markdown,canon_status,published_at,updated_at FROM lore_entries WHERE visibility='public' AND canon_status='canon' AND deleted_at IS NULL";
+        const bindings: (string | number)[] = [];
+        if (type) { sql += " AND entry_type = ?"; bindings.push(type); }
+        if (q) { sql += " AND (title LIKE ? OR summary LIKE ? OR body_markdown LIKE ?)"; const term = "%" + q.slice(0,100) + "%"; bindings.push(term,term,term); }
+        sql += " ORDER BY updated_at DESC LIMIT ?"; bindings.push(limit);
+        const result = await env.DB.prepare(sql).bind(...bindings).all();
+        return json({ items: result.results, count: result.results.length }, 200, cors);
+      }
+
+      const match = url.pathname.match(/^\/api\/lore\/([a-zA-Z0-9_-]+)$/);
+      if (match && request.method === "GET") {
+        const item = await env.DB.prepare("SELECT id,slug,entry_type,title,summary,body_markdown,canon_status,published_at,updated_at FROM lore_entries WHERE (id=? OR slug=?) AND visibility='public' AND canon_status='canon' AND deleted_at IS NULL LIMIT 1").bind(match[1],match[1]).first();
+        return item ? json(item,200,cors) : json({ error: "not_found" },404,cors);
+      }
+
+      if (url.pathname.startsWith("/api/admin"))
+        return json({ error: "not_implemented", message: "Author/admin routes are not enabled until role-protected content operations are added." },501,cors);
+
+      return json({ error: "not_found" },404,cors);
+    } catch (error) {
+      // Avoid exposing database details, hashes, or internal stack traces to clients.
+      return json({error:"internal_error"},500,cors);
     }
-
-    const match = url.pathname.match(/^\/api\/lore\/([a-zA-Z0-9_-]+)$/);
-    if (match && request.method === "GET") {
-      const item = await env.DB.prepare("SELECT id,slug,entry_type,title,summary,body_markdown,canon_status,published_at,updated_at FROM lore_entries WHERE (id=? OR slug=?) AND visibility='public' AND canon_status='canon' AND deleted_at IS NULL LIMIT 1").bind(match[1],match[1]).first();
-      return item ? json(item,200,cors) : json({ error: "not_found" },404,cors);
-    }
-
-    // Auth/admin routes intentionally stay disabled until real auth and role checks exist.
-    if (url.pathname.startsWith("/api/auth") || url.pathname.startsWith("/api/admin"))
-      return json({ error: "not_implemented", message: "Protected routes are not enabled in this foundation build." },501,cors);
-
-    return json({ error: "not_found" },404,cors);
   },
 };
