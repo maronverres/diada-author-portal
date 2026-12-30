@@ -78,7 +78,8 @@ async function rateLimited(request: Request, env: Env): Promise<boolean> {
 }
 async function authResponse(request: Request, env: Env, user: {id:string;email:string;display_name:string|null}) {
   const token = await issueSession(request,env,user.id);
-  return json({ user: { id:user.id,email:user.email,display_name:user.display_name,role:"reader" }, access_token:token, token_type:"Bearer", expires_in:30*24*60*60 });
+  const roles = await env.DB.prepare("SELECT r.role_key FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=?").bind(user.id).all<{role_key:string}>();
+  return json({ user: { id:user.id,email:user.email,display_name:user.display_name,roles:roles.results.map(r=>r.role_key) }, access_token:token, token_type:"Bearer", expires_in:30*24*60*60 });
 }
 
 export default {
