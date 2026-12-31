@@ -1137,3 +1137,23 @@ describe("Session cookie scope and attributes", () => {
     expect((await registration.json()).access_token).toBeTruthy();
   });
 });
+
+
+describe("Login throttling", () => {
+  it("blocks repeated invalid password attempts for the same client and returns retry guidance", async () => {
+    const email="rate-limit-reader@example.test";
+    await register(email);
+    const wrongPassword="Wrong-password-for-rate-limit-test";
+    let last:any;
+    for(let i=0;i<8;i++){
+      last=await request("/api/auth/login","POST",{email,password:wrongPassword});
+    }
+    expect(last.response.status).toBe(429);
+    expect(last.data.error).toBe("rate_limited");
+    expect(last.response.headers.get("retry-after")).toBeTruthy();
+
+    const valid=await request("/api/auth/login","POST",{email,password:"A-secure-test-password-123"});
+    expect(valid.response.status).toBe(429);
+    expect(valid.data.error).toBe("rate_limited");
+  });
+});
