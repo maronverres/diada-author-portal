@@ -32,7 +32,7 @@ jobs:
           DIADA_STAGING_API_BASE: ${{ inputs.api_base }}
           DIADA_STAGING_ORIGIN: ${{ inputs.site_origin }}
         run: |
-          node -e "const a=new URL(process.env.DIADA_STAGING_API_BASE);const s=new URL(process.env.DIADA_STAGING_ORIGIN);if(a.protocol!=='https:'||s.protocol!=='https:')throw Error('Both staging URLs must use HTTPS');if(!a.hostname.includes('staging')&&!a.hostname.endsWith('.workers.dev'))throw Error('API host must look like staging or use workers.dev');"
+          node -e "const a=new URL(process.env.DIADA_STAGING_API_BASE);const s=new URL(process.env.DIADA_STAGING_ORIGIN);if(a.protocol!=='https:'||s.protocol!=='https:')throw Error('Both staging URLs must use HTTPS');if(!a.hostname.includes('staging'))throw Error('API hostname must explicitly contain staging');"
       - name: Run read-only staging smoke checks
         env:
           DIADA_STAGING_API_BASE: ${{ inputs.api_base }}
