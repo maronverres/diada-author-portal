@@ -7,9 +7,9 @@ const mf = new Miniflare({
   modules: true,
   script: "export default { fetch() { return new Response('test worker'); } }",
   compatibilityDate: "2026-12-30",
-  d1Databases: { DB: "diada-test" },
+  d1Databases: { DB: "diada-test" },\n  r2Buckets: { MEDIA: "diada-media-test" },
 });
-let DB: D1Database;
+let DB: D1Database;\nlet MEDIA: R2Bucket;
 
 async function executeSqlStatements(sql: string) {
   // D1 exec's script parser can mishandle migration text in this Miniflare setup.
@@ -28,7 +28,7 @@ async function request(path: string, method = "GET", body?: unknown, token?: str
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const response = await worker.fetch(req, { DB, APP_ORIGIN: "https://diada.test" });
+  const response = await worker.fetch(req, { DB, MEDIA, APP_ORIGIN: "https://diada.test" });
   return { response, data: await response.json() as any };
 }
 
@@ -47,7 +47,7 @@ async function seedLore(id: string, visibility = "public", canon = "canon") {
 }
 
 beforeAll(async () => {
-  DB = await mf.getD1Database("DB");
+  DB = await mf.getD1Database("DB");\n  MEDIA = await mf.getR2Bucket("MEDIA");
   const schema = await readFile(new URL("../schema/0001_initial.sql", import.meta.url), "utf8");
   const authLimits = await readFile(new URL("../schema/0002_auth_rate_limits.sql", import.meta.url), "utf8");
   const d1Schema = schema.replace(/^PRAGMA foreign_keys = ON;\s*/m, "");
@@ -56,7 +56,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await executeSqlStatements("DELETE FROM audit_log; DELETE FROM entry_versions; DELETE FROM sessions; DELETE FROM favorites; DELETE FROM reading_progress; DELETE FROM reading_history; DELETE FROM user_preferences; DELETE FROM user_credentials; DELETE FROM user_roles; DELETE FROM lore_entries; DELETE FROM users; DELETE FROM auth_rate_limits;");
+  const stored = await MEDIA.list();\n  if (stored.objects.length) await MEDIA.delete(stored.objects.map((object) => object.key));\n  await executeSqlStatements("DELETE FROM audit_log; DELETE FROM media_assets; DELETE FROM entry_versions; DELETE FROM sessions; DELETE FROM favorites; DELETE FROM reading_progress; DELETE FROM reading_history; DELETE FROM user_preferences; DELETE FROM user_credentials; DELETE FROM user_roles; DELETE FROM lore_entries; DELETE FROM users; DELETE FROM auth_rate_limits;");
 });
 
 afterAll(async () => {
@@ -380,5 +380,56 @@ describe("browser cookie sessions", () => {
     });
     expect(rejected.response.status).toBe(403);
     expect(rejected.data.error).toBe("csrf_origin_rejected");
+  });
+});
+\n\ndescribe("Author media API", () => {
+  async function grantAuthor(token: string) {
+    const me = await request("/api/auth/me", "GET", undefined, token);
+    await DB.prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?, 'role_author')").bind(me.data.user.id).run();
+  }
+
+  it("accepts only validated raster images from authors and keeps attached draft media private", async () => {
+    const reader=await register("media-reader@example.test");
+    const author=await register("media-author@example.test");
+    await grantAuthor(author);
+    const draft=await request("/api/author/lore","POST",{slug:"media-draft",entry_type:"article",title:"Media draft",body_markdown:"Draft body"},author);
+    const entryId=draft.data.item.id;
+    const png=Uint8Array.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x01,0x02,0x03]);
+    const upload=await worker.fetch(new Request("https://diada.test/api/author/media?entry_id="+entryId,{
+      method:"POST",headers:{authorization:"Bearer "+author,"content-type":"image/png","x-media-filename":"world-map.png"},body:png,
+    }),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(upload.status).toBe(201);
+    const data=await upload.json() as any;
+    expect(data.item).toMatchObject({entry_id:entryId,mime_type:"image/png",filename:"world-map.png",size_bytes:11});
+    expect((await request("/api/author/media?entry_id="+entryId,"GET",undefined,author)).data.count).toBe(1);
+    const denied=await worker.fetch(new Request("https://diada.test/api/media/"+data.item.id,{headers:{authorization:"Bearer "+reader}}),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(denied.status).toBe(404);
+    const authorRead=await worker.fetch(new Request("https://diada.test/api/media/"+data.item.id,{headers:{authorization:"Bearer "+author}}),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(authorRead.status).toBe(200);
+    expect(authorRead.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(new Uint8Array(await authorRead.arrayBuffer())).toEqual(png);
+    const bad=await worker.fetch(new Request("https://diada.test/api/author/media",{method:"POST",headers:{authorization:"Bearer "+author,"content-type":"image/png"},body:Uint8Array.from([1,2,3])}),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(bad.status).toBe(400);
+    const svg=await worker.fetch(new Request("https://diada.test/api/author/media",{method:"POST",headers:{authorization:"Bearer "+author,"content-type":"image/svg+xml"},body:"<svg/>"}),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(svg.status).toBe(415);
+  });
+
+  it("publishes attached media only with public canon and allows author deletion with audit", async () => {
+    const author=await register("media-publish-author@example.test");
+    await grantAuthor(author);
+    const draft=await request("/api/author/lore","POST",{slug:"media-public-entry",entry_type:"article",title:"Media entry",body_markdown:"Text"},author);
+    const entryId=draft.data.item.id;
+    const png=Uint8Array.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x01]);
+    const upload=await worker.fetch(new Request("https://diada.test/api/author/media?entry_id="+entryId,{method:"POST",headers:{authorization:"Bearer "+author,"content-type":"image/png"},body:png}),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    const media=(await upload.json() as any).item.id;
+    expect((await worker.fetch(new Request("https://diada.test/api/media/"+media),{DB,MEDIA,APP_ORIGIN:"https://diada.test"})).status).toBe(404);
+    expect((await request("/api/author/lore/"+entryId+"/publish","POST",{},author)).response.status).toBe(200);
+    const publicRead=await worker.fetch(new Request("https://diada.test/api/media/"+media),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(publicRead.status).toBe(200);
+    expect(publicRead.headers.get("cache-control")).toContain("public");
+    expect((await request("/api/author/media/"+media,"DELETE",undefined,author)).response.status).toBe(200);
+    expect((await worker.fetch(new Request("https://diada.test/api/media/"+media),{DB,MEDIA,APP_ORIGIN:"https://diada.test"})).status).toBe(404);
+    const audit=await DB.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE target_id=?").bind(media).first<{count:number}>();
+    expect(audit!.count).toBe(2);
   });
 });
