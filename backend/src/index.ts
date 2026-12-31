@@ -198,6 +198,9 @@ export default {
           return json({error:"invalid_login_fields"},400,cors);
         const email = String(body.email || "").trim().toLowerCase();
         const password = String(body.password || "");
+        // Keep password verification cost bounded even for malformed login payloads.
+        if (email.length > 254 || password.length > 128)
+          return json({error:"invalid_credentials"},401,cors);
         const row = await env.DB.prepare("SELECT u.id,u.email,u.display_name,u.account_status,c.password_hash FROM users u JOIN user_credentials c ON c.user_id=u.id WHERE u.email=? LIMIT 1")
           .bind(email).first<{id:string;email:string;display_name:string|null;account_status:string;password_hash:string}>();
         // Always perform one PBKDF2 verification, even for unknown or inactive accounts,
