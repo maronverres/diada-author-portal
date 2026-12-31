@@ -38,7 +38,7 @@ test("login posts credentials and never stores token", async () => {
   assert.equal("localStorage" in api, false);
 });
 
-test("account requests send bearer token and encode entry id", async () => {
+test("account requests use cookie session and encode entry id", async () => {
   let request;
   const api = loadAdapter(async (url, options) => {
     request = { url, options };
