@@ -260,6 +260,33 @@ describe("Diada author API", () => {
     expect(audit!.count).toBeGreaterThanOrEqual(4);
   });
 
+  it("manages author relations, rejects self-links and duplicate edges, and logs changes", async () => {
+    const author=await register("author-relations@example.test");
+    await grantAuthor(author);
+    const one=await request("/api/author/lore","POST",{slug:"relation-one",entry_type:"article",title:"One",body_markdown:"first"},author);
+    const two=await request("/api/author/lore","POST",{slug:"relation-two",entry_type:"article",title:"Two",body_markdown:"second"},author);
+    expect(one.response.status).toBe(201);
+    expect(two.response.status).toBe(201);
+    const source=one.data.item.id,target=two.data.item.id;
+    const self=await request("/api/author/lore/"+source+"/relations","POST",{to_entry_id:source,relation_type:"related"},author);
+    expect(self.response.status).toBe(400);
+    const added=await request("/api/author/lore/"+source+"/relations","POST",{to_entry_id:target,relation_type:"influenced_by",description:"Inspired the concept"},author);
+    expect(added.response.status).toBe(201);
+    expect(added.data.item).toMatchObject({from_entry_id:source,to_entry_id:target,relation_type:"influenced_by"});
+    const duplicate=await request("/api/author/lore/"+source+"/relations","POST",{to_entry_id:target,relation_type:"influenced_by"},author);
+    expect(duplicate.response.status).toBe(409);
+    const listed=await request("/api/author/lore/"+source+"/relations","GET",undefined,author);
+    expect(listed.response.status).toBe(200);
+    expect(listed.data.items).toHaveLength(1);
+    expect(listed.data.items[0].target_title).toBe("Two");
+    const deleted=await request("/api/author/relations/"+added.data.item.id,"DELETE",undefined,author);
+    expect(deleted.response.status).toBe(200);
+    const empty=await request("/api/author/lore/"+source+"/relations","GET",undefined,author);
+    expect(empty.data.items).toHaveLength(0);
+    const audit=await DB.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE target_id=?").bind(source).first<{count:number}>();
+    expect(audit!.count).toBeGreaterThanOrEqual(2);
+  });
+
   it("rejects malformed author content and slug conflicts", async () => {
     const author = await register("author-validation@example.test");
     await grantAuthor(author);
