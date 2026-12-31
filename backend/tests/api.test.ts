@@ -141,6 +141,24 @@ describe("Diada reader API", () => {
     expect(await DB.prepare("SELECT COUNT(*) AS count FROM sessions").first<{count:number}>()).toMatchObject({count:0});
   });
 
+  it("includes exact-origin credentialed CORS headers on successful bearer auth responses", async () => {
+    const headers = { origin: "https://diada.test", "content-type": "application/json" };
+    const registerResponse = await worker.fetch(new Request("https://diada.test/api/auth/register", {
+      method: "POST", headers,
+      body: JSON.stringify({ email: "cors-auth@example.test", password: "A-secure-test-password-123" }),
+    }), { DB, APP_ORIGIN: "https://diada.test" });
+    expect(registerResponse.status).toBe(200);
+    expect(registerResponse.headers.get("access-control-allow-origin")).toBe("https://diada.test");
+    expect(registerResponse.headers.get("access-control-allow-credentials")).toBe("true");
+    const loginResponse = await worker.fetch(new Request("https://diada.test/api/auth/login", {
+      method: "POST", headers,
+      body: JSON.stringify({ email: "cors-auth@example.test", password: "A-secure-test-password-123" }),
+    }), { DB, APP_ORIGIN: "https://diada.test" });
+    expect(loginResponse.status).toBe(200);
+    expect(loginResponse.headers.get("access-control-allow-origin")).toBe("https://diada.test");
+    expect(loginResponse.headers.get("access-control-allow-credentials")).toBe("true");
+  });
+
   it("registers reader-only accounts and returns a usable session", async () => {
     const token = await register("reader@example.test");
     const { response, data } = await request("/api/auth/me", "GET", undefined, token);
