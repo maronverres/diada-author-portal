@@ -50,3 +50,12 @@ test("draft preview uses textContent and never injects Markdown as HTML", () => 
   assert.match(html, /pane\.textContent=.*authorBody/);
   assert.doesNotMatch(html, /authorPreviewPane\.innerHTML/);
 });
+
+test("relation editor loads and creates/removes relations through the author adapter", () => {
+  for (const id of ["authorRelationTarget","authorRelationType","authorRelationDescription","authorRelationAdd","authorRelationList"])
+    assert.match(html, new RegExp('id="' + id + '"'));
+  assert.match(html, /DiadaAuthorApi\.relations\(apiBase,accountToken,entryId\)/);
+  assert.match(html, /DiadaAuthorApi\.addRelation\(apiBase,accountToken,id/);
+  assert.match(html, /DiadaAuthorApi\.deleteRelation\(apiBase,accountToken,item\.id\)/);
+  assert.match(html, /label\.textContent=item\.target_title/);
+});
