@@ -125,22 +125,17 @@ Removes a favorite idempotently.
 
 Invalid/missing session returns `401`; invalid progress/position returns `400`; missing or non-public entries return `404`. Account data is never accepted with a caller-supplied user ID.
 
-## Planned reader MVP routes (not implemented)
+### `GET /api/account/preferences`
+Returns the authenticated user's reading preferences. Defaults are `theme: dark`, `font_size: 100`, and `reading_comfort: standard`.
 
+### `PATCH /api/account/preferences`
+Partial update. Request example:
+```json
+{ "theme": "system", "font_size": 115, "reading_comfort": "comfortable" }
+```
+Accepted values: theme `dark|light|system`; font size integer `75..200`; reading comfort `standard|comfortable`. Empty updates and invalid values return `400`. Response contains `{ "ok": true, "preferences": { ... } }`.
 
-
-These are proposed route shapes based on approved product requirements; implement only after checking the existing schema and adding tests.
-
-- `GET /api/account/reading-progress` — list progress owned by current user.
-- `PUT /api/account/reading-progress/{entry-id}` — upsert percentage and last position; validate entry visibility and bounds.
-- `GET /api/account/history` — recent opened entries, capped at 30.
-- `POST /api/account/history/{entry-id}` — record opening; move entry to newest position and enforce 30-item cap.
-- `GET /api/account/favorites` — list current user's favorites.
-- `PUT /api/account/favorites/{entry-id}` — add favorite idempotently.
-- `DELETE /api/account/favorites/{entry-id}` — remove favorite.
-- `GET /api/account/preferences` and `PATCH /api/account/preferences` — get/update validated reading preferences.
-
-Every planned account route requires a valid session and scopes all SQL by the authenticated user ID. Never accept a user ID from the request body as the ownership authority.
+All reader routes are implemented in code but not deployed. Every account route requires a valid session and scopes all SQL by the authenticated user ID. Never accept a user ID from the request body as the ownership authority.
 
 ## Planned author routes (not implemented)
 
