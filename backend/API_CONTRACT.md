@@ -160,6 +160,15 @@ Creates a private draft. Required: `slug` (lowercase letters/numbers/hyphens), `
 
 Edits allowed content fields: slug, entry_type, title, summary, body_markdown, canon_status, visibility. Visibility can only be `private` or `unlisted` here; public status requires the explicit publish route. Every edit saves the prior state as a version. Invalid fields return `400`; duplicate slug returns `409`.
 
+### Author lore relations
+
+All relation endpoints require an active author/master session.
+
+- `GET /api/author/lore/{id}/relations` lists outgoing links from a lore entry, including target metadata and private editorial target records.
+- `POST /api/author/lore/{id}/relations` creates an outgoing link. JSON body: `{ "to_entry_id": "lore_…", "relation_type": "located_in", "description": "Optional explanation" }`. Both entries must exist and not be soft-deleted. Self-links and invalid relation types are rejected; duplicate (source,target,type) returns `409 relation_conflict`. Description is limited to 1000 characters.
+- `DELETE /api/author/relations/{relation-id}` removes an existing relation.
+- Create/delete operations are written to the editorial audit log. Relation list/create/delete are implemented and covered by API tests on the feature branch only; not deployed.
+
 ### `POST /api/author/lore/{id}/publish`
 
 Validates that title, slug, type, and body are present, snapshots the prior state, then sets `canon_status=canon` and `visibility=public`. Published material becomes visible through public lore endpoints.
@@ -208,4 +217,4 @@ The current test suite checks reader denial, draft invisibility, edit/version cr
 
 ## Author browser adapter
 
-`client/author-api.js` wraps author list/read/create/update/publish/unpublish/version/restore routes. It supports browser cookie mode or Bearer sessions, sends credentialed requests, URL-encodes IDs, and preserves API error status/code. It does not assign roles or bypass server checks. Adapter behavior is tested in `client/tests/author-api.test.cjs`; a complete author UI has not yet been added.
+`client/author-api.js` wraps author list/read/create/update/publish/unpublish/version/restore and relation list/create/delete routes. It supports browser cookie mode or Bearer sessions, sends credentialed requests, URL-encodes IDs, and preserves API error status/code. It does not assign roles or bypass server checks. Adapter behavior is tested in `client/tests/author-api.test.cjs`; a complete author UI has not yet been added.
