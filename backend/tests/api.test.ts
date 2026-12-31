@@ -1224,3 +1224,43 @@ describe("Authentication rate limit window reset", () => {
     expect(row).toMatchObject({attempt_count:1,blocked_until:null});
   });
 });
+
+
+describe("Authentication rate limit recovery", () => {
+  it("allows login again after the configured block window expires", async () => {
+    const ip="198.51.100.109";
+    const email="rate-limit-recovery@example.test";
+    const registration=await worker.fetch(new Request("https://diada.test/api/auth/register",{
+      method:"POST",
+      headers:{"content-type":"application/json","cf-connecting-ip":ip},
+      body:JSON.stringify({email,password:"A-secure-test-password-123"}),
+    }),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(registration.status).toBe(200);
+
+    for(let attempt=1;attempt<=11;attempt++){
+      const failed=await worker.fetch(new Request("https://diada.test/api/auth/login",{
+        method:"POST",
+        headers:{"content-type":"application/json","cf-connecting-ip":ip},
+        body:JSON.stringify({email,password:"Wrong-password-for-recovery-test"}),
+      }),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+      expect(failed.status).toBe(401);
+    }
+    const blocked=await worker.fetch(new Request("https://diada.test/api/auth/login",{
+      method:"POST",
+      headers:{"content-type":"application/json","cf-connecting-ip":ip},
+      body:JSON.stringify({email,password:"A-secure-test-password-123"}),
+    }),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(blocked.status).toBe(429);
+
+    const keyHash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("diada-auth:"+ip));
+    const key= btoa(String.fromCharCode(...new Uint8Array(keyHash))).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+    await DB.prepare("UPDATE auth_rate_limits SET blocked_until='2000-01-01T00:00:00.000Z',window_started_at='2000-01-01T00:00:00.000Z' WHERE key_hash=?").bind(key).run();
+
+    const recovered=await worker.fetch(new Request("https://diada.test/api/auth/login",{
+      method:"POST",
+      headers:{"content-type":"application/json","cf-connecting-ip":ip},
+      body:JSON.stringify({email,password:"A-secure-test-password-123"}),
+    }),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(recovered.status).toBe(200);
+  });
+});
