@@ -333,16 +333,24 @@ export default {
         }
 
         if (relationsMatch && request.method === "POST") {
+          const rawBody=await readLimitedBody(request,16*1024);
+          if (rawBody===null) return json({error:"request_too_large"},413,cors);
           let body:{to_entry_id?:string;relation_type?:string;description?:string|null};
-          try { body=await request.json() as typeof body; } catch { return json({error:"invalid_json"},400,cors); }
-          const targetId=String(body.to_entry_id||"").trim();
-          const relationType=String(body.relation_type||"").trim().toLowerCase();
-          const description=body.description==null?null:String(body.description).trim().slice(0,1000);
+          try { body=JSON.parse(new TextDecoder().decode(rawBody)) as typeof body; } catch { return json({error:"invalid_json"},400,cors); }
+          if (!body || typeof body!=="object" || Array.isArray(body) ||
+              Object.keys(body).some(key=>![ "to_entry_id","relation_type","description" ].includes(key)) ||
+              (body.to_entry_id!==undefined && typeof body.to_entry_id!=="string") ||
+              (body.relation_type!==undefined && typeof body.relation_type!=="string") ||
+              (body.description!==undefined && body.description!==null && typeof body.description!=="string"))
+            return json({error:"invalid_relation_fields"},400,cors);
+          const targetId=(body.to_entry_id||"").trim();
+          const relationType=(body.relation_type||"").trim().toLowerCase();
+          const description=body.description==null?null:body.description.trim().slice(0,1000);
+          if (!targetId || targetId===relationsMatch[1] || !/^[a-z0-9_-]+$/.test(targetId) || !/^[a-z0-9_-]{1,60}$/.test(relationType))
+            return json({error:"invalid_relation"},400,cors);
           const source=await env.DB.prepare("SELECT id FROM lore_entries WHERE id=? AND deleted_at IS NULL").bind(relationsMatch[1]).first();
           const target=await env.DB.prepare("SELECT id FROM lore_entries WHERE id=? AND deleted_at IS NULL").bind(targetId).first();
           if (!source || !target) return json({error:"not_found"},404,cors);
-          if (!targetId || targetId===relationsMatch[1] || !/^[a-z0-9_-]+$/.test(targetId) || !relationType || relationType.length>60)
-            return json({error:"invalid_relation"},400,cors);
           try {
             const relationId=id("rel");
             await env.DB.prepare("INSERT INTO entry_relations(id,from_entry_id,to_entry_id,relation_type,description) VALUES(?,?,?,?,?)")
