@@ -160,6 +160,11 @@ export default {
         if (rawBody === null) return json({error:"request_too_large"},413,cors);
         try { body = JSON.parse(new TextDecoder().decode(rawBody)) as typeof body; } catch { return json({error:"invalid_json"},400,cors); }
         if (!body || typeof body !== "object" || Array.isArray(body)) return json({error:"invalid_json"},400,cors);
+        if (Object.keys(body).some(key => !["email","password","display_name"].includes(key)) ||
+            (body.email !== undefined && typeof body.email !== "string") ||
+            (body.password !== undefined && typeof body.password !== "string") ||
+            (body.display_name !== undefined && typeof body.display_name !== "string"))
+          return json({error:"invalid_registration_fields"},400,cors);
         const email = String(body.email || "").trim().toLowerCase();
         const password = String(body.password || "");
         const displayName = String(body.display_name || "").trim().slice(0,80) || null;
@@ -187,6 +192,10 @@ export default {
         if (rawBody === null) return json({error:"request_too_large"},413,cors);
         try { body = JSON.parse(new TextDecoder().decode(rawBody)) as typeof body; } catch { return json({error:"invalid_json"},400,cors); }
         if (!body || typeof body !== "object" || Array.isArray(body)) return json({error:"invalid_json"},400,cors);
+        if (Object.keys(body).some(key => !["email","password"].includes(key)) ||
+            (body.email !== undefined && typeof body.email !== "string") ||
+            (body.password !== undefined && typeof body.password !== "string"))
+          return json({error:"invalid_login_fields"},400,cors);
         const email = String(body.email || "").trim().toLowerCase();
         const password = String(body.password || "");
         const row = await env.DB.prepare("SELECT u.id,u.email,u.display_name,u.account_status,c.password_hash FROM users u JOIN user_credentials c ON c.user_id=u.id WHERE u.email=? LIMIT 1")
