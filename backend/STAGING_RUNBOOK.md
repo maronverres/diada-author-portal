@@ -29,6 +29,10 @@ After a staging Worker and test site exist, run the GitHub Actions workflow [Dia
 
 The workflow refuses HTTP and API hosts that don't look like staging (a hostname containing `staging` or a `workers.dev` URL). Confirm the entered URL is the isolated test Worker before starting it.
 
+## Author-role bootstrap
+
+Use [ROLE_BOOTSTRAP.md](ROLE_BOOTSTRAP.md) to grant a dedicated staging test account the author role after normal reader registration. Never assign roles through the client. Do not grant master role during this stage.
+
 ## Test checklist
 - `GET /api/health` responds with expected health payload (covered by smoke test).
 - Public lore API returns no draft/private/non-canon records.
