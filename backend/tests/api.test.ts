@@ -1203,3 +1203,24 @@ describe("Shared authentication rate limit", () => {
     expect(await DB.prepare("SELECT id FROM users WHERE email='shared-auth-rate-limit@example.test'").first()).toBeNull();
   });
 });
+
+
+describe("Authentication rate limit window reset", () => {
+  it("clears an expired attempt window and permits a fresh bounded request", async () => {
+    const ip="198.51.100.78";
+    const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("diada-auth:"+ip)));
+    const keyHash=btoa(String.fromCharCode(...digest)).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+    await DB.prepare("INSERT INTO auth_rate_limits(key_hash,attempt_count,window_started_at,blocked_until) VALUES(?,12,?,?)")
+      .bind(keyHash,new Date(Date.now()-20*60_000).toISOString(),new Date(Date.now()+15*60_000).toISOString()).run();
+
+    const response=await worker.fetch(new Request("https://diada.test/api/auth/login",{
+      method:"POST",
+      headers:{"content-type":"application/json","cf-connecting-ip":ip},
+      body:"{",
+    }),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(response.status).toBe(400);
+
+    const row=await DB.prepare("SELECT attempt_count,blocked_until FROM auth_rate_limits WHERE key_hash=?").bind(keyHash).first<{attempt_count:number;blocked_until:string|null}>();
+    expect(row).toMatchObject({attempt_count:1,blocked_until:null});
+  });
+});
