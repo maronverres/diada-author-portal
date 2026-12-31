@@ -513,6 +513,28 @@ describe("Author media API", () => {
 });
 
 
+describe("Media upload rollback when audit logging fails", () => {
+  it("removes the blob and metadata if the upload audit insert fails", async () => {
+    const author=await register("media-upload-audit-failure@example.test");
+    await grantAuthor(author);
+    await DB.prepare("CREATE TRIGGER reject_media_upload_audit BEFORE INSERT ON audit_log WHEN NEW.action='media.upload' BEGIN SELECT RAISE(ABORT, 'simulated audit failure'); END").run();
+    const png=Uint8Array.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x01]);
+    try {
+      const response=await worker.fetch(new Request("https://diada.test/api/author/media",{
+        method:"POST",headers:{authorization:"Bearer "+author,"content-type":"image/png"},body:png,
+      }),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+      expect(response.status).toBe(500);
+      expect(await DB.prepare("SELECT id FROM media_assets").first()).toBeNull();
+      expect(await DB.prepare("SELECT id FROM audit_log WHERE action='media.upload'").first()).toBeNull();
+      const objects=await MEDIA.list();
+      expect(objects.objects).toHaveLength(0);
+    } finally {
+      await DB.prepare("DROP TRIGGER IF EXISTS reject_media_upload_audit").run();
+    }
+  });
+});
+
+
 describe("Media visibility revocation", () => {
   it("stops serving attached media publicly as soon as its lore entry is unpublished", async () => {
     const author=await register("media-revoke-author@example.test");
