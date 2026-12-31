@@ -57,7 +57,8 @@ test("relation editor loads and creates/removes relations through the author ada
   assert.match(html, /DiadaAuthorApi\.relations\(apiBase,accountToken,entryId\)/);
   assert.match(html, /DiadaAuthorApi\.addRelation\(apiBase,accountToken,id/);
   assert.match(html, /DiadaAuthorApi\.deleteRelation\(apiBase,accountToken,item\.id\)/);
-  assert.match(html, /label\.textContent=\(item\.direction==='incoming'\?'Входящая · от ':'Исходящая · к '\\)\+item\.linked_title/);
+  assert.match(html, /item\.direction==='incoming'\?'Входящая · от ':'Исходящая · к '/);
+  assert.match(html, /item\.linked_title\+' \['\+item\.relation_type\]/);
   assert.match(html, /item\.linked_entry_id/);
 });
 
