@@ -49,8 +49,8 @@ jobs:
         run: node --check ../client/author-api.js
       - name: Check inline website script syntax
         run: node -e "const fs=require('fs');const html=fs.readFileSync('../index.html','utf8');const scripts=[...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)];if(!scripts.length)throw Error('Inline script not found');fs.writeFileSync('/tmp/diada-inline.js',scripts.at(-1)[1]);" && node --check /tmp/diada-inline.js
-      - name: Client adapter behavioral tests
-        run: node --test ../client/tests/account-api.test.cjs ../client/tests/author-api.test.cjs
+      - name: Client adapter and author workshop UI tests
+        run: node --test ../client/tests/account-api.test.cjs ../client/tests/author-api.test.cjs ../client/tests/author-workshop-ui.test.cjs
       - name: Behavioral API tests
         run: npm test
       - name: Worker build dry run
