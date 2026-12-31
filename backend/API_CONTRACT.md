@@ -137,16 +137,35 @@ Accepted values: theme `dark|light|system`; font size integer `75..200`; reading
 
 All reader routes are implemented in code but not deployed. Every account route requires a valid session and scopes all SQL by the authenticated user ID. Never accept a user ID from the request body as the ownership authority.
 
-## Planned author routes (not implemented)
+## Author content routes (implemented in code; not deployed)
 
-- `POST /api/author/lore` — create draft.
-- `PATCH /api/author/lore/{id}` — edit entry.
-- `POST /api/author/lore/{id}/publish` — publish only after server-side validation.
-- `POST /api/author/lore/{id}/unpublish` — remove from public listing.
-- `GET /api/author/lore/{id}/versions` — revision history.
-- `POST /api/author/lore/{id}/restore/{version-id}` — restore prior version.
+All routes require a valid bearer session and a server-assigned `author` or `master` role. Reader accounts receive `403 forbidden`; signup cannot assign editorial roles. Every mutation records an audit event and snapshots the previous content into `entry_versions`.
 
-All require server-side `author` or `master` role checks and audit logging. Public API must never expose drafts, private sources, or internal moderation fields.
+### `POST /api/author/lore`
+
+Creates a private draft. Required: `slug` (lowercase letters/numbers/hyphens), `entry_type`, `title`; optional `summary`, `body_markdown`. Limits: slug 120, type 60, title 250, summary 1000, markdown 100000 characters. Initial status is always `draft/private`, regardless of client claims. Returns `201`; duplicate slug returns `409 slug_conflict`.
+
+### `PATCH /api/author/lore/{id}`
+
+Edits allowed content fields: slug, entry_type, title, summary, body_markdown, canon_status, visibility. Visibility can only be `private` or `unlisted` here; public status requires the explicit publish route. Every edit saves the prior state as a version. Invalid fields return `400`; duplicate slug returns `409`.
+
+### `POST /api/author/lore/{id}/publish`
+
+Validates that title, slug, type, and body are present, snapshots the prior state, then sets `canon_status=canon` and `visibility=public`. Published material becomes visible through public lore endpoints.
+
+### `POST /api/author/lore/{id}/unpublish`
+
+Snapshots the current state and changes visibility to `private`. The record remains stored and is no longer returned by public routes.
+
+### `GET /api/author/lore/{id}/versions`
+
+Returns version snapshots in descending version order, including content and change note.
+
+### `POST /api/author/lore/{id}/restore/{version-id}`
+
+Restores content/status from a version, snapshots the current state first, and forces visibility to private. Republishing requires a separate publish call.
+
+The current test suite checks reader denial, draft invisibility, edit/version creation, publish/unpublish visibility, invalid content, slug conflict, and audit records. These routes are code and CI-tested only; they are not deployed.
 
 ## Client integration order
 
@@ -162,6 +181,6 @@ All require server-side `author` or `master` role checks and audit logging. Publ
 - Email verification and password reset flow are implemented.
 - Browser session handling is safe; no production bearer token in localStorage.
 - CORS allows only explicitly configured client origins; production configuration verified.
-- Automated tests cover public/private canon filtering, reader-only registration, auth failures, expiry/revocation, ownership isolation, and author/master role enforcement.
+- Automated tests cover public/private canon filtering, reader-only registration, auth failures, expiry/revocation, ownership isolation, author role enforcement, draft lifecycle, publishing, version snapshots, and audit logging.
 - D1 migrations are reproducible; Worker secrets/configuration are set outside source code.
 - Deployment and production smoke tests are explicitly approved by the project owner.
