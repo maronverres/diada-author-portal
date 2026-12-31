@@ -136,6 +136,15 @@ describe("Diada reader API", () => {
     expect((await request("/api/account/favorites", "GET", undefined, alice)).data.count).toBe(0);
   });
 
+  it("rejects unknown preference fields without applying partial updates", async () => {
+    const token = await register("prefs-fields@example.test");
+    const { response, data } = await request("/api/account/preferences", "PATCH", { theme: "light", admin: true }, token);
+    expect(response.status).toBe(400);
+    expect(data.error).toBe("invalid_preference_fields");
+    const current = await request("/api/account/preferences", "GET", undefined, token);
+    expect(current.data.preferences.theme).toBe("dark");
+  });
+
   it("validates reading progress and only saves the authenticated user's data", async () => {
     const alice = await register("progress@example.test");
     const bob = await register("other-progress@example.test");
