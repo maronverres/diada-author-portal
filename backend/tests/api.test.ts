@@ -977,3 +977,42 @@ describe("Logout session revocation", () => {
     expect(progress.response.status).toBe(401);
   });
 });
+
+
+describe("Cookie logout session revocation", () => {
+  it("clears the browser cookie and revokes its server session", async () => {
+    const origin="https://diada.test";
+    const registration=await worker.fetch(new Request(origin+"/api/auth/register",{
+      method:"POST",
+      headers:{"content-type":"application/json","origin":origin,"x-diada-session":"cookie"},
+      body:JSON.stringify({email:"cookie-logout@example.test",password:"long-enough-password-123",display_name:"Cookie reader"}),
+    }),{DB,MEDIA,APP_ORIGIN:origin});
+    expect(registration.status).toBe(201);
+    const setCookie=registration.headers.get("set-cookie")||"";
+    const token=setCookie.match(/diada_session=([A-Za-z0-9_-]+)/)?.[1];
+    expect(token).toBeTruthy();
+    expect(setCookie).toContain("HttpOnly");
+    expect(setCookie).toContain("Secure");
+    expect(setCookie).toContain("SameSite=None");
+
+    const me=await worker.fetch(new Request(origin+"/api/auth/me",{
+      headers:{cookie:"diada_session="+token,origin},
+    }),{DB,MEDIA,APP_ORIGIN:origin});
+    expect(me.status).toBe(200);
+
+    const logout=await worker.fetch(new Request(origin+"/api/auth/logout",{
+      method:"POST",
+      headers:{cookie:"diada_session="+token,origin,"x-diada-session":"cookie","content-type":"application/json"},
+      body:"{}",
+    }),{DB,MEDIA,APP_ORIGIN:origin});
+    expect(logout.status).toBe(200);
+    const cleared=logout.headers.get("set-cookie")||"";
+    expect(cleared).toContain("diada_session=");
+    expect(cleared).toContain("Max-Age=0");
+
+    const reused=await worker.fetch(new Request(origin+"/api/auth/me",{
+      headers:{cookie:"diada_session="+token,origin},
+    }),{DB,MEDIA,APP_ORIGIN:origin});
+    expect(reused.status).toBe(401);
+  });
+});
