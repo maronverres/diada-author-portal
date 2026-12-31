@@ -11,9 +11,10 @@ The static atlas includes browser-side adapters in `client/api.js` and `client/a
 
 ## Reader account adapter
 - Exposes register/login/me/logout and authenticated reader endpoints for reading progress, history, favorites, and preferences.
-- Uses Bearer auth per request, URL-encodes entry IDs, handles JSON errors with HTTP status and API error code, and uses a 10-second timeout.
-- The adapter does **not** store or persist access tokens. The UI keeps the token in JavaScript memory only; a page reload clears the local login state. This is deliberately conservative, but means persistent sign-in is not implemented yet.
-- The current `index.html` now includes a styled reader account page with registration, login, account overview, progress/history/favorites display, preferences update, and logout. Registration consumes the API's issued session and logs the reader in directly.
+- Uses credentialed CORS and a Secure, HttpOnly, SameSite=None session cookie for browser login. The cookie is never readable by JavaScript; account requests use a custom `X-Diada-Session: cookie` header and `credentials: include`.
+- Cookie-authenticated state-changing requests require the configured exact `APP_ORIGIN` plus the session-mode header, providing an Origin-based CSRF guard. The API continues to support Bearer sessions for native clients and automated tools.
+- URL-encodes entry IDs, handles JSON errors with HTTP status and API error code, and uses a 10-second timeout.
+- The account page attempts `GET /api/auth/me` on load to restore the browser session. Registration/login set the HttpOnly cookie; logout revokes the database session and clears the cookie.
 
 ## Configure the API URL
 Before connecting a deployed Worker, set one of these on the site:
