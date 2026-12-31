@@ -12,7 +12,8 @@
 - Self-registration creates only the `reader` role. `author` and `master` are granted out-of-band and checked on the server for every privileged action.
 - Personal notes are private to their owner; never include them in author/admin listing responses.
 - Treat every response as untrusted input; validate it in the client. Never put passwords, API keys, or master secrets in URLs or client code.
-- Current auth prototype returns a bearer token. Before public web launch, decide and test safe browser storage (prefer HttpOnly/Secure cookie or a suitable same-origin BFF pattern; do not use localStorage for production session tokens). Android should use platform secure storage.
+- Browser registration/login support an opt-in cookie mode via `X-Diada-Session: cookie`: session token is stored in a Secure, HttpOnly, SameSite=None cookie scoped to `/api`; JS never receives the raw token. Browser requests use credentialed CORS and the custom header. Cookie-authenticated state-changing requests require the exact configured `APP_ORIGIN` and cookie-mode header as a CSRF guard. Bearer sessions remain supported for Android/native clients, which must use platform secure storage.
+- Cookie mode requires `APP_ORIGIN` to match the exact website origin and HTTPS for the Secure cookie. Configure CORS and the site API base together before deployment; do not enable broad wildcard origins.
 - API is not deployed or production-ready. Email verification/recovery, thorough security review, automated behavior tests, and author routes remain outstanding.
 
 ## Common response conventions
@@ -184,3 +185,12 @@ The current test suite checks reader denial, draft invisibility, edit/version cr
 - Automated tests cover public/private canon filtering, reader-only registration, auth failures, expiry/revocation, ownership isolation, author role enforcement, draft lifecycle, publishing, version snapshots, and audit logging.
 - D1 migrations are reproducible; Worker secrets/configuration are set outside source code.
 - Deployment and production smoke tests are explicitly approved by the project owner.
+
+
+## Browser cookie session mode (feature branch)
+
+- Auth requests include `X-Diada-Session: cookie`; the Worker sets `diada_session` as Secure, HttpOnly, SameSite=None, Path=/api, 30-day cookie and omits the raw access token from JSON.
+- Browser adapter sends `credentials: include`; CORS must echo the exact configured `APP_ORIGIN`, allow credentials, and allow `x-diada-session`.
+- Cookie-backed non-read requests are rejected unless Origin equals `APP_ORIGIN` and the cookie-mode header is present. This is an Origin-based CSRF check, not a substitute for complete security review.
+- Logout revokes the DB session and clears the cookie. Bearer mode remains available for non-browser clients.
+- This is implemented and test-covered on the feature branch only; it is not deployed or production-approved.
