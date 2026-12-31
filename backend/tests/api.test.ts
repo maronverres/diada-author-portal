@@ -492,4 +492,23 @@ describe("Media visibility revocation", () => {
     const me=await request("/api/auth/me","GET",undefined,token);
     await DB.prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?, 'role_author')").bind(me.data.user.id).run();
   }
+
+  it("keeps media metadata listing behind author access and never exposes storage keys", async () => {
+    const reader=await register("media-list-reader@example.test");
+    const author=await register("media-list-author@example.test");
+    await grantAuthorForMedia(author);
+    const png=Uint8Array.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x01]);
+    const upload=await worker.fetch(new Request("https://diada.test/api/author/media",{
+      method:"POST",headers:{authorization:"Bearer "+author,"content-type":"image/png","x-media-filename":"private.png"},body:png,
+    }),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(upload.status).toBe(201);
+    const item=(await upload.json() as any).item;
+    const readerList=await request("/api/author/media","GET",undefined,reader);
+    expect(readerList.response.status).toBe(403);
+    const authorList=await request("/api/author/media","GET",undefined,author);
+    expect(authorList.response.status).toBe(200);
+    expect(authorList.data.items).toHaveLength(1);
+    expect(authorList.data.items[0]).toMatchObject({id:item.id,filename:"private.png",mime_type:"image/png"});
+    expect(authorList.data.items[0].storage_key).toBeUndefined();
+  });
 });
