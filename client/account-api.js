@@ -1,4 +1,4 @@
-/* Diada reader account API adapter. Session tokens are caller-managed; never persist them here. */
+/* Diada web reader adapter. Browser sessions use Secure HttpOnly cookies; native clients should use a separate secure token adapter. */
 (function (global) {
   "use strict";
 
@@ -12,12 +12,13 @@
     const timeout = setTimeout(() => controller.abort(), 10000);
     const headers = { Accept: "application/json" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    if (token) headers.Authorization = "Bearer " + token;
+    if (token === "cookie") headers["X-Diada-Session"] = "cookie";
+    else if (token) headers.Authorization = "Bearer " + token;
     try {
       const response = await fetch(baseUrl(base) + path, {
         method,
         headers,
-        credentials: "omit",
+        credentials: "include",
         cache: "no-store",
         signal: controller.signal,
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})
@@ -39,8 +40,8 @@
   }
 
   const auth = {
-    register: (base, data) => send(base, "/api/auth/register", "POST", null, data),
-    login: (base, data) => send(base, "/api/auth/login", "POST", null, data),
+    register: (base, data) => send(base, "/api/auth/register", "POST", "cookie", data),
+    login: (base, data) => send(base, "/api/auth/login", "POST", "cookie", data),
     me: (base, token) => send(base, "/api/auth/me", "GET", token),
     logout: (base, token) => send(base, "/api/auth/logout", "POST", token, {})
   };
