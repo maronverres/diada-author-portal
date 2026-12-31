@@ -68,27 +68,30 @@ Cloudflare Worker + D1 для общего сайта-атласа и будущ
 
 Права автора проверяются сервером. В браузере мастерская использует API adapter; авторские операции покрыты backend и UI тестами.
 
-## Медиа: безопасный план R2 (ещё не реализован)
+## Медиа: R2 API реализован, staging ещё не развёрнут
 
-Таблица `media_assets` уже хранит метаданные и `storage_key`, но объектное хранилище, upload/serve/delete API и UI загрузки отсутствуют. Не считать media upload готовым до реализации и CI.
+Первая версия private media API реализована и покрыта behavioral tests. Worker использует binding `MEDIA` (R2); в staging Wrangler config задан отдельный bucket placeholder, но сам bucket пока не создан.
 
-### Предлагаемая схема
-- Cloudflare R2 bucket — **private**, без публичного bucket URL и без клиентских R2 credentials.
-- Worker получает R2 binding; загрузка идёт через авторизованный API, только после серверной проверки роли author/master.
-- Генерировать storage key на сервере из случайного media ID; никогда не использовать пользовательский filename как путь/ключ.
-- Первая версия ограничена растровыми изображениями PNG, JPEG и WebP, до 5 MiB на файл. Запрещать SVG и HTML-подобные форматы; не доверять одному лишь присланному Content-Type, проверять сигнатуру файла.
-- При загрузке проверять optional lore entry: запись должна существовать, не быть soft-deleted; создавать metadata row в D1 и audit event. В metadata сохранять исходное имя только как безопасную подпись, нормализованный MIME, размер, uploader и alt/caption.
-- Не возвращать storage key или внутренние R2 сведения в публичных листингах. Media ID — внешний непрозрачный идентификатор.
-- `GET /api/media/:id`: публичная выдача только если asset связан с опубликованной канонической public lore entry; иначе — author/master сессия. Не attached media по умолчанию приватны. Устанавливать MIME, `X-Content-Type-Options: nosniff`, безопасный Content-Disposition и Cache-Control по уровню доступа; private content не кешировать публичными CDN.
-- `DELETE /api/author/media/:id`: author/master-only; сначала проверять ownership/access, удаление из R2 и D1 проводить с учётом отказов, писать audit log. Нужен безопасный cleanup path для orphaned objects.
-- Ограничить частоту и суммарный объём upload; проверять размер до чтения всего тела, не буферизовать большие файлы. Учитывать EXIF/геоданные: до публичной публикации нужна очистка метаданных или предупреждение автору.
-- Для первой версии использовать Worker proxy upload, а не presigned direct upload: проще держать role checks, MIME/size limits и audit в одном месте. Direct upload рассматривать только после отдельного дизайна лимитов и signed URL expiry.
+### Реализованные маршруты
+- `POST /api/author/media` — авторская загрузка PNG/JPEG/WebP до 5 MiB. Worker читает поток с ограничением размера, проверяет базовую сигнатуру, создаёт случайный storage key, записывает объект в R2 и metadata в D1.
+- `GET /api/author/media` — авторский список metadata; внутренний storage key не выдаётся.
+- `DELETE /api/author/media/:id` — авторское удаление с audit event и обработкой ошибок между R2/D1.
+- `GET /api/media/:id` — выдача public media только если asset связан с опубликованной канонической public lore entry; draft/unattached media требует author/master session. Ответ включает MIME, `nosniff`, безопасный Content-Disposition, CORS для разрешённого site origin и cache policy (public max-age 300 / private no-store).
 
-### Этапы реализации
-1. Добавить R2 binding только в отдельную staging Wrangler config и fake R2 в Miniflare tests.
-2. Реализовать author upload, media listing/metadata edit, safe read/serve и delete endpoints; добавить тесты reader denial, author permission, MIME/size/key validation, private/public access, missing objects и audit.
-3. Подключить UI загрузки к существующей записи и показать alt text/caption; не добавлять автоматическую публикацию.
-4. Создать отдельный staging bucket и проверить upload/serve/delete на staging. Production bucket и deploy не создавать без отдельного согласования.
+### Защита и согласованность
+- Автор/master role gate проверяется сервером; читательские и неавторизованные записи не могут менять media.
+- Только PNG/JPEG/WebP; SVG запрещён; Content-Type сверяется с сигнатурой.
+- Upload body ограничен потоковым чтением 5 MiB, не полным буферизованием превышающего лимит запроса.
+- R2 metadata write failure компенсируется удалением blob; audit failure после upload компенсируется удалением metadata и blob.
+- Delete audit failure сохраняет metadata и blob, чтобы не потерять доступ к файлу при незаписанном audit event.
+- Публичный доступ немедленно отзывается при снятии lore entry с публикации; приватные объекты не получают public cache policy.
+- Поведенческие тесты покрывают permissions, MIME/signature, size, upload rollback, delete failure preservation, public/private serve, publish/unpublish revocation, metadata listing и audit.
+
+### Осталось до staging/production
+- Создать отдельный staging R2 bucket, D1 и Worker, настроить точный HTTPS site origin и безопасные secrets.
+- Выполнить read-only smoke и upload/serve/delete smoke на изолированном staging.
+- Перед production дополнительно провести security review, EXIF/privacy review и определить rate/total-storage limits, orphan cleanup и мониторинг.
+- Не создавать реальные Cloudflare ресурсы, не deploy и не merge в main без отдельного согласования.
 
 ## Локальная проверка
 
