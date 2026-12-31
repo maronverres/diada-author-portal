@@ -1179,3 +1179,27 @@ describe("Authentication rate limiting", () => {
     expect(await limited.json()).toMatchObject({error:"too_many_attempts"});
   });
 });
+
+
+describe("Shared authentication rate limit", () => {
+  it("applies login abuse throttling to registration from the same client IP", async () => {
+    const ip="198.51.100.91";
+    for(let attempt=1;attempt<=11;attempt++){
+      const login=await worker.fetch(new Request("https://diada.test/api/auth/login",{
+        method:"POST",
+        headers:{"content-type":"application/json","cf-connecting-ip":ip},
+        body:"{",
+      }),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+      expect(login.status).toBe(400);
+    }
+
+    const registration=await worker.fetch(new Request("https://diada.test/api/auth/register",{
+      method:"POST",
+      headers:{"content-type":"application/json","cf-connecting-ip":ip},
+      body:JSON.stringify({email:"shared-auth-rate-limit@example.test",password:"A-secure-test-password-123"}),
+    }),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(registration.status).toBe(429);
+    expect(await registration.json()).toMatchObject({error:"too_many_attempts"});
+    expect(await DB.prepare("SELECT id FROM users WHERE email='shared-auth-rate-limit@example.test'").first()).toBeNull();
+  });
+});
