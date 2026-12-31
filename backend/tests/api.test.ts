@@ -343,6 +343,32 @@ describe("Diada author API", () => {
     expect(audit!.count).toBeGreaterThanOrEqual(2);
   });
 
+  it("bounds and strictly validates author relation request bodies", async () => {
+    const author=await register("author-relation-validation@example.test");
+    await grantAuthor(author);
+    const one=await request("/api/author/lore","POST",{slug:"relation-validation-one",entry_type:"article",title:"One",body_markdown:"first"},author);
+    const two=await request("/api/author/lore","POST",{slug:"relation-validation-two",entry_type:"article",title:"Two",body_markdown:"second"},author);
+    const source=one.data.item.id,target=two.data.item.id;
+    for (const body of [
+      {to_entry_id:target,relation_type:"related",admin:true},
+      {to_entry_id:{id:target},relation_type:"related"},
+      {to_entry_id:target,relation_type:"related",description:42},
+    ]) {
+      const result=await request("/api/author/lore/"+source+"/relations","POST",body,author);
+      expect(result.response.status).toBe(400);
+      expect(result.data.error).toBe("invalid_relation_fields");
+    }
+    const oversized=await worker.fetch(new Request("https://diada.test/api/author/lore/"+source+"/relations",{
+      method:"POST",headers:{authorization:"Bearer "+author,"content-type":"application/json"},
+      body:JSON.stringify({to_entry_id:target,relation_type:"related",description:"x".repeat(16*1024)}),
+    }),{DB,APP_ORIGIN:"https://diada.test"});
+    expect(oversized.status).toBe(413);
+    expect(await DB.prepare("SELECT id FROM entry_relations").first()).toBeNull();
+    const valid=await request("/api/author/lore/"+source+"/relations","POST",{to_entry_id:target,relation_type:"related",description:"Valid edge"},author);
+    expect(valid.response.status).toBe(201);
+    expect((await DB.prepare("SELECT COUNT(*) AS count FROM entry_relations").first<{count:number}>())!.count).toBe(1);
+  });
+
   it("bounds author lore create and edit bodies and rejects non-string fields", async () => {
     const author = await register("author-body-limit@example.test");
     await grantAuthor(author);
