@@ -12,8 +12,8 @@ The static atlas includes browser-side adapters in `client/api.js` and `client/a
 ## Reader account adapter
 - Exposes register/login/me/logout and authenticated reader endpoints for reading progress, history, favorites, and preferences.
 - Uses Bearer auth per request, URL-encodes entry IDs, handles JSON errors with HTTP status and API error code, and uses a 10-second timeout.
-- The adapter does **not** store or persist access tokens. The caller must keep a token only in session memory until browser-session design is reviewed.
-- No reader account UI is wired yet; this is a reusable client layer for the next implementation stage.
+- The adapter does **not** store or persist access tokens. The UI keeps the token in JavaScript memory only; a page reload clears the local login state. This is deliberately conservative, but means persistent sign-in is not implemented yet.
+- The current `index.html` now includes a styled reader account page with registration, login, account overview, progress/history/favorites display, preferences update, and logout. Registration consumes the API's issued session and logs the reader in directly.
 
 ## Configure the API URL
 Before connecting a deployed Worker, set one of these on the site:
@@ -23,4 +23,4 @@ Before connecting a deployed Worker, set one of these on the site:
 Do not put secrets or admin tokens in this configuration.
 
 ## Current limitation
-The Worker/API is still not deployed, so the current website continues to use static demo content. The adapters are committed in the feature branch and ready for a configured test API. The atlas map, people, characters, history, and bestiary remain static. Before public login launch, decide on secure browser session handling; do not put production bearer tokens in localStorage.
+The Worker/API is still not deployed, so the current website continues to use static demo content. The adapters are committed in the feature branch and ready for a configured test API. The atlas map, people, characters, history, and bestiary remain static. Before public login launch, implement a secure persistent session strategy (prefer an HttpOnly Secure SameSite cookie or an equivalent reviewed design); do not put production bearer tokens in localStorage.
