@@ -1,0 +1,14 @@
+name = "diada-api-staging"
+main = "src/index.ts"
+compatibility_date = "2026-12-30"
+
+# STAGING ONLY. Create a separate Cloudflare D1 database named diada-db-staging,
+# then replace the placeholder below with its staging database ID.
+# Configure APP_ORIGIN as an exact HTTPS staging website origin.
+# Never copy the production D1 ID or deploy this config to the production Worker.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "diada-db-staging"
+database_id = "REPLACE_WITH_STAGING_D1_DATABASE_ID"
+migrations_dir = "schema"
