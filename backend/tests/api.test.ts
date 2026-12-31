@@ -481,6 +481,20 @@ describe("Diada author API", () => {
 
 
 
+describe("Login credential bounds", () => {
+  it("rejects oversized email and password values before password verification", async () => {
+    for (const payload of [
+      { email: "e".repeat(255) + "@example.test", password: "A-secure-test-password-123" },
+      { email: "missing@example.test", password: "p".repeat(129) },
+    ]) {
+      const response = await request("/api/auth/login", "POST", payload);
+      expect(response.response.status).toBe(401);
+      expect(response.data.error).toBe("invalid_credentials");
+    }
+  });
+});
+
+
 describe("browser cookie sessions", () => {
   it("issues HttpOnly cookie, accepts it for account routes, and clears it on logout", async () => {
     const { response, data } = await request("/api/auth/register", "POST", {
