@@ -823,3 +823,50 @@ describe("Media visibility revocation", () => {
     expect(authorList.data.items[0].storage_key).toBeUndefined();
   });
 });
+
+
+describe("Lore relation audit atomicity", () => {
+  async function authorToken(email: string) {
+    const token = await register(email);
+    const me = await request("/api/auth/me", "GET", undefined, token);
+    await DB.prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?, 'role_author')").bind(me.data.user.id).run();
+    return token;
+  }
+
+  it("rolls back relation creation when audit insertion fails", async () => {
+    const author = await authorToken("relation-create-audit@example.test");
+    await seedLore("relation-source");
+    await seedLore("relation-target");
+    await DB.prepare("CREATE TRIGGER reject_relation_create_audit BEFORE INSERT ON audit_log WHEN NEW.action='lore.relation.create' BEGIN SELECT RAISE(ABORT, 'simulated audit failure'); END").run();
+    try {
+      const result = await request("/api/author/lore/relation-source/relations", "POST", {
+        to_entry_id: "relation-target", relation_type: "related_to",
+      }, author);
+      expect(result.response.status).toBe(409);
+      expect(await DB.prepare("SELECT id FROM entry_relations").first()).toBeNull();
+      expect(await DB.prepare("SELECT id FROM audit_log WHERE action='lore.relation.create'").first()).toBeNull();
+    } finally {
+      await DB.prepare("DROP TRIGGER IF EXISTS reject_relation_create_audit").run();
+    }
+  });
+
+  it("preserves relation when audit insertion fails during deletion", async () => {
+    const author = await authorToken("relation-delete-audit@example.test");
+    await seedLore("relation-delete-source");
+    await seedLore("relation-delete-target");
+    const created = await request("/api/author/lore/relation-delete-source/relations", "POST", {
+      to_entry_id: "relation-delete-target", relation_type: "related_to",
+    }, author);
+    expect(created.response.status).toBe(201);
+    const relationId = created.data.item.id;
+    await DB.prepare("CREATE TRIGGER reject_relation_delete_audit BEFORE INSERT ON audit_log WHEN NEW.action='lore.relation.delete' BEGIN SELECT RAISE(ABORT, 'simulated audit failure'); END").run();
+    try {
+      const result = await request("/api/author/relations/" + relationId, "DELETE", undefined, author);
+      expect(result.response.status).toBe(500);
+      expect(await DB.prepare("SELECT id FROM entry_relations WHERE id=?").bind(relationId).first()).toBeTruthy();
+      expect(await DB.prepare("SELECT id FROM audit_log WHERE action='lore.relation.delete'").first()).toBeNull();
+    } finally {
+      await DB.prepare("DROP TRIGGER IF EXISTS reject_relation_delete_audit").run();
+    }
+  });
+});
