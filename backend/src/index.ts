@@ -364,21 +364,30 @@ export default {
           const source=await env.DB.prepare("SELECT id FROM lore_entries WHERE id=? AND deleted_at IS NULL").bind(relationsMatch[1]).first();
           const target=await env.DB.prepare("SELECT id FROM lore_entries WHERE id=? AND deleted_at IS NULL").bind(targetId).first();
           if (!source || !target) return json({error:"not_found"},404,cors);
+          const relationId=id("rel");
           try {
-            const relationId=id("rel");
-            await env.DB.prepare("INSERT INTO entry_relations(id,from_entry_id,to_entry_id,relation_type,description) VALUES(?,?,?,?,?)")
-              .bind(relationId,relationsMatch[1],targetId,relationType,description).run();
-            await auditLore(env,user.id,"lore.relation.create",relationsMatch[1],{relation_id:relationId,target_entry_id:targetId,relation_type:relationType});
+            // Keep the relationship and its audit event in one atomic D1 batch.
+            await env.DB.batch([
+              env.DB.prepare("INSERT INTO entry_relations(id,from_entry_id,to_entry_id,relation_type,description) VALUES(?,?,?,?,?)")
+                .bind(relationId,relationsMatch[1],targetId,relationType,description),
+              env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details_json) VALUES(?,?,?,?,?,?)")
+                .bind(id("aud"),user.id,"lore.relation.create","lore_entry",relationsMatch[1],JSON.stringify({relation_id:relationId,target_entry_id:targetId,relation_type:relationType}).slice(0,2000))
+            ]);
             return json({ok:true,item:{id:relationId,from_entry_id:relationsMatch[1],to_entry_id:targetId,relation_type:relationType,description}},201,cors);
           } catch { return json({error:"relation_conflict"},409,cors); }
         }
 
         const relationDeleteMatch=url.pathname.match(/^\/api\/author\/relations\/([a-zA-Z0-9_-]+)$/);
         if (relationDeleteMatch && request.method === "DELETE") {
-          const relation=await env.DB.prepare("SELECT id,from_entry_id FROM entry_relations WHERE id=?").bind(relationDeleteMatch[1]).first<{id:string;from_entry_id:string}>();
+          const relation=await env.DB.prepare("SELECT id,from_entry_id,to_entry_id,relation_type FROM entry_relations WHERE id=?").bind(relationDeleteMatch[1]).first<{id:string;from_entry_id:string;to_entry_id:string;relation_type:string}>();
           if (!relation) return json({error:"not_found"},404,cors);
-          await env.DB.prepare("DELETE FROM entry_relations WHERE id=?").bind(relation.id).run();
-          await auditLore(env,user.id,"lore.relation.delete",relation.from_entry_id,{relation_id:relation.id});
+          try {
+            await env.DB.batch([
+              env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details_json) VALUES(?,?,?,?,?,?)")
+                .bind(id("aud"),user.id,"lore.relation.delete","lore_entry",relation.from_entry_id,JSON.stringify({relation_id:relation.id,target_entry_id:relation.to_entry_id,relation_type:relation.relation_type}).slice(0,2000)),
+              env.DB.prepare("DELETE FROM entry_relations WHERE id=?").bind(relation.id)
+            ]);
+          } catch { return json({error:"relation_delete_failed"},500,cors); }
           return json({ok:true,id:relation.id},200,cors);
         }
 
