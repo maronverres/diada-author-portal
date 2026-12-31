@@ -32,3 +32,10 @@ The Worker/API is still not deployed, so the current website continues to use st
 `author-api.js` exposes role-gated operations for listing/searching editorial entries (including private drafts), reading one entry, creating/updating drafts, publishing/unpublishing, viewing version history, and restoring a version. It supports browser cookie session mode or Bearer session mode; the Worker remains the source of truth for role checks. Adapter tests are in `tests/author-api.test.cjs`.
 
 The author adapter is a service layer only. A complete author-facing UI and role bootstrap flow are still future work; no public author signup or client-side role assignment is supported.
+
+
+### Author workshop UI
+
+When the authenticated `/api/auth/me` profile returns the server-assigned `author` or `master` role, the account dashboard reveals the author workshop. Reader signup cannot reveal it or grant permissions. The workshop lists entries, opens and edits them, creates private drafts, saves, publishes/unpublishes, reads version history and restores a selected version. The Worker rechecks elevated access on every operation.
+
+The draft preview is intentionally text-only: Markdown source is displayed with `textContent` in a `pre` element. It is not a rich Markdown renderer and does not inject author content as HTML. UI structure and role-gating checks live in `tests/author-workshop-ui.test.cjs`.
