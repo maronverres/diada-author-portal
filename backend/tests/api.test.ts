@@ -417,6 +417,12 @@ describe("Author media API", () => {
     expect(new Uint8Array(await authorRead.arrayBuffer())).toEqual(png);
     const bad=await worker.fetch(new Request("https://diada.test/api/author/media",{method:"POST",headers:{authorization:"Bearer "+author,"content-type":"image/png"},body:Uint8Array.from([1,2,3])}),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
     expect(bad.status).toBe(400);
+    const oversized=await worker.fetch(new Request("https://diada.test/api/author/media",{
+      method:"POST",headers:{authorization:"Bearer "+author,"content-type":"image/png"},
+      body:new Uint8Array(5*1024*1024+1),
+    }),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(oversized.status).toBe(413);
+    expect((await MEDIA.list()).objects).toHaveLength(1);
     const svg=await worker.fetch(new Request("https://diada.test/api/author/media",{method:"POST",headers:{authorization:"Bearer "+author,"content-type":"image/svg+xml"},body:"<svg/>"}),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
     expect(svg.status).toBe(415);
   });
