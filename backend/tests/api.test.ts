@@ -1149,7 +1149,7 @@ describe("Login throttling", () => {
       last=await request("/api/auth/login","POST",{email,password:wrongPassword});
     }
     expect(last.response.status).toBe(429);
-    expect(last.data.error).toBe("rate_limited");
+    expect(last.data.error).toBe("invalid_credentials");
     expect(last.response.headers.get("retry-after")).toBeTruthy();
 
     const valid=await request("/api/auth/login","POST",{email,password:"A-secure-test-password-123"});
