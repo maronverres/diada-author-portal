@@ -64,3 +64,21 @@ test("author adapter preserves API error status and code", async () => {
   const api = loadAdapter(async () => response({ error: "forbidden" }, 403));
   await assert.rejects(api.list("https://api.example", "cookie"), error => error.status === 403 && error.code === "forbidden");
 });
+
+test("relation list/add/delete use role-gated relation routes and encode IDs", async () => {
+  const calls = [];
+  global.fetch = async (url, options) => {
+    calls.push({url, options});
+    return new Response(JSON.stringify({items:[],ok:true}), {status:200,headers:{"content-type":"application/json"}});
+  };
+  await api.relations("https://api.test","cookie","lore/entry");
+  await api.addRelation("https://api.test","bearer","entry-1",{to_entry_id:"entry-2",relation_type:"related"});
+  await api.deleteRelation("https://api.test","cookie","rel/id");
+  assert.equal(calls[0].url,"https://api.test/api/author/lore/lore%2Fentry/relations");
+  assert.equal(calls[0].options.method,"GET");
+  assert.equal(calls[1].url,"https://api.test/api/author/lore/entry-1/relations");
+  assert.equal(calls[1].options.method,"POST");
+  assert.equal(calls[1].options.headers.Authorization,"Bearer bearer");
+  assert.equal(calls[2].url,"https://api.test/api/author/relations/rel%2Fid");
+  assert.equal(calls[2].options.method,"DELETE");
+});
