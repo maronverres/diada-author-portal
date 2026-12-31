@@ -578,7 +578,11 @@ export default {
       if (url.pathname === "/api/lore" && request.method === "GET") {
         const type = url.searchParams.get("type");
         const q = url.searchParams.get("q");
-        const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 30), 1), 100);
+        const requestedLimit = url.searchParams.get("limit");
+        const parsedLimit = requestedLimit === null ? 30 : Number(requestedLimit);
+        if (!Number.isInteger(parsedLimit) || parsedLimit < 1)
+          return json({ error: "invalid_limit" }, 400, cors);
+        const limit = Math.min(parsedLimit, 100);
         let sql = "SELECT id,slug,entry_type,title,summary,body_markdown,canon_status,published_at,updated_at FROM lore_entries WHERE visibility='public' AND canon_status='canon' AND deleted_at IS NULL";
         const bindings: (string | number)[] = [];
         if (type) { sql += " AND entry_type = ?"; bindings.push(type); }
