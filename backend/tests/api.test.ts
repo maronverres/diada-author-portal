@@ -1016,3 +1016,32 @@ describe("Cookie logout session revocation", () => {
     expect(reused.status).toBe(401);
   });
 });
+
+
+describe("Cookie CSRF marker enforcement", () => {
+  it("rejects same-origin cookie writes without the explicit cookie-mode header", async () => {
+    const origin="https://diada.test";
+    const registration=await worker.fetch(new Request(origin+"/api/auth/register",{
+      method:"POST",
+      headers:{"content-type":"application/json","origin":origin,"x-diada-session":"cookie"},
+      body:JSON.stringify({email:"cookie-marker@example.test",password:"A-secure-test-password-123"}),
+    }),{DB,MEDIA,APP_ORIGIN:origin});
+    expect(registration.status).toBe(200);
+    const token=(registration.headers.get("set-cookie")||"").match(/diada_session=([A-Za-z0-9_-]+)/)?.[1];
+    expect(token).toBeTruthy();
+
+    const rejected=await worker.fetch(new Request(origin+"/api/account/preferences",{
+      method:"PATCH",
+      headers:{"content-type":"application/json","cookie":"diada_session="+token,"origin":origin},
+      body:JSON.stringify({theme:"light"}),
+    }),{DB,MEDIA,APP_ORIGIN:origin});
+    expect(rejected.status).toBe(403);
+    expect(await rejected.json()).toMatchObject({error:"csrf_origin_rejected"});
+
+    const unchanged=await worker.fetch(new Request(origin+"/api/account/preferences",{
+      headers:{"cookie":"diada_session="+token,"origin":origin},
+    }),{DB,MEDIA,APP_ORIGIN:origin});
+    expect(unchanged.status).toBe(200);
+    expect(await unchanged.json()).toMatchObject({preferences:{theme:"dark"}});
+  });
+});
