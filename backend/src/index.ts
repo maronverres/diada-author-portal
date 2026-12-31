@@ -159,7 +159,7 @@ export default {
 
       if (url.pathname === "/api/auth/register" && request.method === "POST") {
         if (!isJsonRequest(request)) return json({error:"unsupported_media_type"},415,cors);
-        if (await rateLimited(request,env)) return json({error:"too_many_attempts"},429,cors);
+        if (await rateLimited(request,env)) return json({error:"too_many_attempts"},429,{...cors,"retry-after":"900"});
         let body: {email?:string;password?:string;display_name?:string};
         const rawBody = await readLimitedBody(request, 16 * 1024);
         if (rawBody === null) return json({error:"request_too_large"},413,cors);
@@ -192,7 +192,7 @@ export default {
 
       if (url.pathname === "/api/auth/login" && request.method === "POST") {
         if (!isJsonRequest(request)) return json({error:"unsupported_media_type"},415,cors);
-        if (await rateLimited(request,env)) return json({error:"too_many_attempts"},429,cors);
+        if (await rateLimited(request,env)) return json({error:"too_many_attempts"},429,{...cors,"retry-after":"900"});
         let body: {email?:string;password?:string};
         const rawBody = await readLimitedBody(request, 16 * 1024);
         if (rawBody === null) return json({error:"request_too_large"},413,cors);
