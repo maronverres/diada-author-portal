@@ -42,5 +42,8 @@
     unpublish: (base, session, id) => send(base, "/api/author/lore/" + idPath(id) + "/unpublish", "POST", session, {}),
     versions: (base, session, id) => send(base, "/api/author/lore/" + idPath(id) + "/versions", "GET", session),
     restore: (base, session, id, versionId) => send(base, "/api/author/lore/" + idPath(id) + "/restore/" + idPath(versionId), "POST", session, {}),
+    relations: (base, session, id) => send(base, "/api/author/lore/" + idPath(id) + "/relations", "GET", session),
+    addRelation: (base, session, id, data) => send(base, "/api/author/lore/" + idPath(id) + "/relations", "POST", session, data),
+    deleteRelation: (base, session, relationId) => send(base, "/api/author/relations/" + idPath(relationId), "DELETE", session),
   });
 })(typeof window !== "undefined" ? window : globalThis);
