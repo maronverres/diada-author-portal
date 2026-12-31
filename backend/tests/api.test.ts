@@ -104,6 +104,21 @@ describe("Diada reader API", () => {
     }
   });
 
+  it("rejects auth requests without JSON content type before rate limiting", async () => {
+    for (const path of ["/api/auth/register", "/api/auth/login"]) {
+      const response = await worker.fetch(new Request("https://diada.test" + path, {
+        method: "POST",
+        headers: { "content-type": "text/plain" },
+        body: JSON.stringify({ email: "reader@example.test", password: "A-secure-test-password-123" }),
+      }), { DB, APP_ORIGIN: "https://diada.test" });
+      expect(response.status).toBe(415);
+      expect(await response.json()).toMatchObject({ error: "unsupported_media_type" });
+    }
+    const limits = await DB.prepare("SELECT COUNT(*) AS count FROM auth_rate_limits").first<{count:number}>();
+    expect(limits?.count).toBe(0);
+    expect(await DB.prepare("SELECT COUNT(*) AS count FROM users").first<{count:number}>()).toMatchObject({count:0});
+  });
+
   it("registers reader-only accounts and returns a usable session", async () => {
     const token = await register("reader@example.test");
     const { response, data } = await request("/api/auth/me", "GET", undefined, token);
