@@ -7,7 +7,7 @@ function corsHeaders(request: Request, env: Env): HeadersInit {
   const origin = request.headers.get("Origin");
   if (origin && env.APP_ORIGIN && origin === env.APP_ORIGIN) {
     return { "access-control-allow-origin": env.APP_ORIGIN, "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-      "access-control-allow-headers": "content-type, authorization", "access-control-allow-credentials": "true", "vary": "Origin" };
+      "access-control-allow-headers": "content-type, authorization, x-diada-session", "access-control-allow-credentials": "true", "vary": "Origin" };
   }
   return {};
 }
@@ -41,13 +41,26 @@ async function verifyPassword(password: string, stored: string): Promise<boolean
   for (let i=0;i<bits.length;i++) diff |= bits[i] ^ expected[i];
   return diff === 0;
 }
-function bearer(request: Request): string | null {
+function sessionToken(request: Request): string | null {
   const value = request.headers.get("Authorization") || "";
   const match = value.match(/^Bearer\s+([A-Za-z0-9_-]{32,})$/i);
-  return match ? match[1] : null;
+  if (match) return match[1];
+  const cookie = request.headers.get("Cookie") || "";
+  const cookieMatch = cookie.match(/(?:^|;\s*)diada_session=([A-Za-z0-9_-]{32,})/);
+  return cookieMatch ? cookieMatch[1] : null;
+}
+function cookieSession(request: Request): boolean {
+  return !request.headers.get("Authorization") && /(?:^|;\s*)diada_session=/.test(request.headers.get("Cookie") || "");
+}
+function cookieGuard(request: Request, env: Env): boolean {
+  if (!cookieSession(request) || ["GET","HEAD","OPTIONS"].includes(request.method)) return true;
+  return Boolean(env.APP_ORIGIN && request.headers.get("Origin") === env.APP_ORIGIN && request.headers.get("X-Diada-Session") === "cookie");
+}
+function sessionCookie(token: string, maxAge = 30 * 24 * 60 * 60): string {
+  return `diada_session=${token}; Path=/api; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=None`;
 }
 async function currentUser(request: Request, env: Env) {
-  const token = bearer(request);
+  const token = sessionToken(request);
   if (!token) return null;
   const tokenHash = await sha256(token);
   return env.DB.prepare(
@@ -94,7 +107,11 @@ async function rateLimited(request: Request, env: Env): Promise<boolean> {
 async function authResponse(request: Request, env: Env, user: {id:string;email:string;display_name:string|null}) {
   const token = await issueSession(request,env,user.id);
   const roles = await env.DB.prepare("SELECT r.role_key FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=?").bind(user.id).all<{role_key:string}>();
-  return json({ user: { id:user.id,email:user.email,display_name:user.display_name,roles:roles.results.map(r=>r.role_key) }, access_token:token, token_type:"Bearer", expires_in:30*24*60*60 });
+  const profile = { id:user.id,email:user.email,display_name:user.display_name,roles:roles.results.map(r=>r.role_key) };
+  if (request.headers.get("X-Diada-Session") === "cookie") {
+    return json({ user:profile, token_type:"Cookie", expires_in:30*24*60*60 },200,{ "set-cookie":sessionCookie(token) });
+  }
+  return json({ user:profile, access_token:token, token_type:"Bearer", expires_in:30*24*60*60 });
 }
 
 export default {
@@ -102,6 +119,7 @@ export default {
     const url = new URL(request.url);
     const cors = corsHeaders(request, env);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+    if (!cookieGuard(request, env)) return json({ error:"csrf_origin_rejected" },403,cors);
 
     try {
       if (url.pathname === "/api/health" && request.method === "GET")
@@ -150,8 +168,9 @@ export default {
       }
 
       if (url.pathname === "/api/auth/logout" && request.method === "POST") {
-        const token = bearer(request);
+        const token = sessionToken(request);
         if (token) await env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(nowIso(),await sha256(token)).run();
+        if (cookieSession(request)) return json({ok:true},200,{...cors,"set-cookie":sessionCookie("",0)});
         return json({ok:true},200,cors);
       }
 
