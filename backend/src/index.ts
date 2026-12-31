@@ -181,6 +181,29 @@ export default {
         if (!user) return json({ error: "unauthorized" }, 401, cors);
         if (!(await hasEditorialAccess(env, user.id))) return json({ error: "forbidden" }, 403, cors);
 
+        if (url.pathname === "/api/author/lore" && request.method === "GET") {
+          const query = (url.searchParams.get("q") || "").trim().slice(0,120);
+          const status = url.searchParams.get("status");
+          const visibility = url.searchParams.get("visibility");
+          const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") || 50) || 50));
+          const conditions = ["deleted_at IS NULL"];
+          const params: (string|number)[] = [];
+          if (query) { conditions.push("(title LIKE ? OR slug LIKE ?)"); params.push("%"+query+"%","%"+query+"%"); }
+          if (status && ["canon","draft","hypothesis","legend","open_question"].includes(status)) { conditions.push("canon_status=?"); params.push(status); }
+          if (visibility && ["private","unlisted","public"].includes(visibility)) { conditions.push("visibility=?"); params.push(visibility); }
+          const result = await env.DB.prepare("SELECT id,slug,entry_type,title,summary,canon_status,visibility,created_by,updated_by,created_at,updated_at,published_at FROM lore_entries WHERE "+conditions.join(" AND ")+" ORDER BY updated_at DESC LIMIT ?")
+            .bind(...params,limit).all();
+          return json({items:result.results,count:result.results.length,limit},200,cors);
+        }
+
+        const authorEntryMatch = url.pathname.match(/^\/api\/author\/lore\/([a-zA-Z0-9_-]+)$/);
+        if (authorEntryMatch && request.method === "GET") {
+          const entry = await env.DB.prepare("SELECT id,slug,entry_type,title,summary,body_markdown,canon_status,visibility,created_by,updated_by,created_at,updated_at,published_at FROM lore_entries WHERE id=? AND deleted_at IS NULL")
+            .bind(authorEntryMatch[1]).first();
+          if (!entry) return json({error:"not_found"},404,cors);
+          return json({item:entry},200,cors);
+        }
+
         if (url.pathname === "/api/author/lore" && request.method === "POST") {
           let body: { slug?:string; entry_type?:string; title?:string; summary?:string|null; body_markdown?:string };
           try { body = await request.json() as typeof body; } catch { return json({ error:"invalid_json" },400,cors); }
