@@ -344,6 +344,18 @@ describe("Diada author API", () => {
   });
 });
   
+  it("rejects oversized registration and login bodies before parsing", async () => {
+    for (const path of ["/api/auth/register", "/api/auth/login"]) {
+      const response = await worker.fetch(new Request("https://diada.test" + path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "x".repeat(16 * 1024 + 1),
+      }), { DB, APP_ORIGIN: "https://diada.test" });
+      expect(response.status).toBe(413);
+      expect(await response.json()).toMatchObject({ error: "request_too_large" });
+    }
+  });
+
   it("returns a client error for malformed JSON on registration and login", async () => {
     for (const path of ["/api/auth/register", "/api/auth/login"]) {
       const response = await worker.fetch(new Request("https://diada.test" + path, {
