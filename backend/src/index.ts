@@ -140,6 +140,77 @@ export default {
         return json({ok:true},200,cors);
       }
 
+      // Reader account endpoints: all records are scoped to the authenticated user.
+      if (url.pathname.startsWith("/api/account/")) {
+        const user = await currentUser(request, env);
+        if (!user) return json({ error: "unauthorized" }, 401, cors);
+
+        const progressList = url.pathname === "/api/account/reading-progress" && request.method === "GET";
+        if (progressList) {
+          const result = await env.DB.prepare(
+            "SELECT rp.entry_id,rp.progress,rp.last_position,rp.completed,rp.updated_at,l.slug,l.title FROM reading_progress rp JOIN lore_entries l ON l.id=rp.entry_id WHERE rp.user_id=? AND l.visibility='public' AND l.canon_status='canon' AND l.deleted_at IS NULL ORDER BY rp.updated_at DESC"
+          ).bind(user.id).all();
+          return json({ items: result.results, count: result.results.length }, 200, cors);
+        }
+
+        const progressMatch = url.pathname.match(/^\/api\/account\/reading-progress\/([a-zA-Z0-9_-]+)$/);
+        if (progressMatch && request.method === "PUT") {
+          const entryId = progressMatch[1];
+          const entry = await env.DB.prepare("SELECT id FROM lore_entries WHERE id=? AND visibility='public' AND canon_status='canon' AND deleted_at IS NULL").bind(entryId).first();
+          if (!entry) return json({ error: "not_found" }, 404, cors);
+          let body: { progress?: number; last_position?: string | null; completed?: boolean };
+          try { body = await request.json() as typeof body; } catch { return json({ error: "invalid_json" }, 400, cors); }
+          if (typeof body.progress !== "number" || !Number.isFinite(body.progress) || body.progress < 0 || body.progress > 1)
+            return json({ error: "invalid_progress", message: "progress must be a number from 0 to 1." }, 400, cors);
+          if (body.last_position !== undefined && body.last_position !== null && (typeof body.last_position !== "string" || body.last_position.length > 500))
+            return json({ error: "invalid_position" }, 400, cors);
+          if (body.completed !== undefined && typeof body.completed !== "boolean")
+            return json({ error: "invalid_completed" }, 400, cors);
+          const completed = body.completed === true || body.progress >= 1 ? 1 : 0;
+          await env.DB.prepare("INSERT INTO reading_progress(user_id,entry_id,progress,last_position,completed,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,entry_id) DO UPDATE SET progress=excluded.progress,last_position=excluded.last_position,completed=excluded.completed,updated_at=excluded.updated_at")
+            .bind(user.id, entryId, body.progress, body.last_position ?? null, completed, nowIso()).run();
+          return json({ ok: true, entry_id: entryId, progress: body.progress, last_position: body.last_position ?? null, completed: completed === 1, updated_at: nowIso() }, 200, cors);
+        }
+
+        if (url.pathname === "/api/account/history" && request.method === "GET") {
+          const result = await env.DB.prepare(
+            "SELECT h.entry_id,h.last_opened_at,h.open_count,l.slug,l.entry_type,l.title,l.summary FROM reading_history h JOIN lore_entries l ON l.id=h.entry_id WHERE h.user_id=? AND l.visibility='public' AND l.canon_status='canon' AND l.deleted_at IS NULL ORDER BY h.last_opened_at DESC LIMIT 30"
+          ).bind(user.id).all();
+          return json({ items: result.results, count: result.results.length }, 200, cors);
+        }
+        const historyMatch = url.pathname.match(/^\/api\/account\/history\/([a-zA-Z0-9_-]+)$/);
+        if (historyMatch && request.method === "POST") {
+          const entryId = historyMatch[1];
+          const entry = await env.DB.prepare("SELECT id FROM lore_entries WHERE id=? AND visibility='public' AND canon_status='canon' AND deleted_at IS NULL").bind(entryId).first();
+          if (!entry) return json({ error: "not_found" }, 404, cors);
+          await env.DB.prepare("INSERT INTO reading_history(user_id,entry_id,last_opened_at,open_count) VALUES(?,?,?,1) ON CONFLICT(user_id,entry_id) DO UPDATE SET last_opened_at=excluded.last_opened_at,open_count=reading_history.open_count+1")
+            .bind(user.id, entryId, nowIso()).run();
+          await env.DB.prepare("DELETE FROM reading_history WHERE user_id=? AND entry_id NOT IN (SELECT entry_id FROM reading_history WHERE user_id=? ORDER BY last_opened_at DESC LIMIT 30)")
+            .bind(user.id, user.id).run();
+          return json({ ok: true, entry_id: entryId }, 200, cors);
+        }
+
+        if (url.pathname === "/api/account/favorites" && request.method === "GET") {
+          const result = await env.DB.prepare(
+            "SELECT f.entry_id,f.created_at,l.slug,l.entry_type,l.title,l.summary FROM favorites f JOIN lore_entries l ON l.id=f.entry_id WHERE f.user_id=? AND l.visibility='public' AND l.canon_status='canon' AND l.deleted_at IS NULL ORDER BY f.created_at DESC"
+          ).bind(user.id).all();
+          return json({ items: result.results, count: result.results.length }, 200, cors);
+        }
+        const favoriteMatch = url.pathname.match(/^\/api\/account\/favorites\/([a-zA-Z0-9_-]+)$/);
+        if (favoriteMatch && (request.method === "PUT" || request.method === "DELETE")) {
+          const entryId = favoriteMatch[1];
+          const entry = await env.DB.prepare("SELECT id FROM lore_entries WHERE id=? AND visibility='public' AND canon_status='canon' AND deleted_at IS NULL").bind(entryId).first();
+          if (!entry) return json({ error: "not_found" }, 404, cors);
+          if (request.method === "PUT") {
+            await env.DB.prepare("INSERT OR IGNORE INTO favorites(user_id,entry_id) VALUES(?,?)").bind(user.id, entryId).run();
+            return json({ ok: true, entry_id: entryId, favorited: true }, 200, cors);
+          }
+          await env.DB.prepare("DELETE FROM favorites WHERE user_id=? AND entry_id=?").bind(user.id, entryId).run();
+          return json({ ok: true, entry_id: entryId, favorited: false }, 200, cors);
+        }
+        return json({ error: "not_found" }, 404, cors);
+      }
+
       // Readers can only retrieve entries explicitly published as public canon.
       if (url.pathname === "/api/lore" && request.method === "GET") {
         const type = url.searchParams.get("type");
