@@ -111,14 +111,23 @@ describe("Diada reader API", () => {
     expect(data.user.roles).toEqual(["reader"]);
   });
 
-  it("rejects malformed public lore pagination limits instead of returning a server error", async () => {
+  it("rejects malformed public lore pagination and filter inputs", async () => {
     for (const limit of ["abc", "1.5", "0", "-2"]) {
       const result = await request("/api/lore?limit=" + encodeURIComponent(limit));
       expect(result.response.status).toBe(400);
       expect(result.data.error).toBe("invalid_limit");
     }
+    for (const type of ["bad type", "x".repeat(61), "%"]) {
+      const result = await request("/api/lore?type=" + encodeURIComponent(type));
+      expect(result.response.status).toBe(400);
+      expect(result.data.error).toBe("invalid_type");
+    }
+    const longQuery = await request("/api/lore?q=" + "x".repeat(101));
+    expect(longQuery.response.status).toBe(400);
+    expect(longQuery.data.error).toBe("invalid_query");
     const capped = await request("/api/lore?limit=500");
     expect(capped.response.status).toBe(200);
+    expect((await request("/api/lore?type=article&q=valid")).response.status).toBe(200);
   });
 
   it("does not expose private, draft, or deleted lore to public endpoints", async () => {
