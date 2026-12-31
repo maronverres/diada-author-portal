@@ -94,7 +94,40 @@ Requires `Authorization: Bearer <access_token>`. Returns the current user's id, 
 
 Accepts `Authorization: Bearer <access_token>`; revokes that session and returns `{ "ok": true }`. A missing token currently also returns success.
 
+## Reader account routes (implemented in code; not deployed)
+
+All routes below require `Authorization: Bearer <access_token>`. Every query is scoped to the authenticated user ID, and entry IDs must refer to public, published canon records.
+
+### `GET /api/account/reading-progress`
+Returns progress rows for the current reader, newest updated first. Each item includes `entry_id`, `progress` (fraction from 0 to 1), `last_position`, `completed`, `updated_at`, `slug`, and `title`.
+
+### `PUT /api/account/reading-progress/{entry-id}`
+Upserts the current user's progress. Request:
+```json
+{ "progress": 0.42, "last_position": "section-3/paragraph-4", "completed": false }
+```
+`progress` is required and must be finite from 0 to 1. `last_position` is optional, nullable, and at most 500 characters. `completed` is optional boolean; a progress value of 1 automatically marks the entry completed. Returns the saved values.
+
+### `GET /api/account/history`
+Returns the current user's last 30 distinct opened entries, newest first. Items include entry metadata, `last_opened_at`, and `open_count`.
+
+### `POST /api/account/history/{entry-id}`
+Records an opening, increments `open_count`, moves the entry to the top of history, and trims older entries so only the latest 30 distinct records remain. Returns `{ "ok": true, "entry_id": "…" }`.
+
+### `GET /api/account/favorites`
+Returns the current user's favorites with public entry metadata, newest added first. No API-side count cap.
+
+### `PUT /api/account/favorites/{entry-id}`
+Adds a favorite idempotently; repeated requests do not create duplicates.
+
+### `DELETE /api/account/favorites/{entry-id}`
+Removes a favorite idempotently.
+
+Invalid/missing session returns `401`; invalid progress/position returns `400`; missing or non-public entries return `404`. Account data is never accepted with a caller-supplied user ID.
+
 ## Planned reader MVP routes (not implemented)
+
+
 
 These are proposed route shapes based on approved product requirements; implement only after checking the existing schema and adding tests.
 
