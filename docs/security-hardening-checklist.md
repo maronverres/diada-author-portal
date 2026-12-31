@@ -8,10 +8,10 @@ This checklist tracks work required before exposing the author API beyond a cont
 - [x] Reader-only registration; author/master roles checked server-side.
 - [x] Password hashing with PBKDF2-SHA-256 and random salt.
 - [x] Session expiry and logout revocation.
-- [x] Authentication attempt throttling.
-- [x] Bounded request bodies for login/register (16 KiB), author lore create/edit (128 KiB), author relation create (16 KiB), and media upload (5 MiB).
-- [x] Strict field/type checks for auth, author lore, and author relation payloads.
-- [x] Public lore pagination validation and cap.
+- [x] Authentication attempt throttling across login, registration, and other auth routes, with regression coverage for the threshold and cross-route lockout.
+- [x] Bounded request bodies for login/register (16 KiB), reader account requests, author lore create/edit (128 KiB), author relation create (16 KiB), and media upload (5 MiB).
+- [x] Strict field/type checks for auth, reader account preferences/progress, author lore, and author relation payloads.
+- [x] Public lore pagination and filter validation with caps.
 - [x] Media MIME allowlist, basic file signatures, private-by-default storage, access control, and short public cache lifetime.
 - [x] Audit records for author lore/media operations and compensating cleanup on media upload audit failure.
 - [x] Automated regression coverage for role denial, private canon, media rollback, delete failure preservation, and unpublish access revocation.
@@ -26,9 +26,8 @@ This checklist tracks work required before exposing the author API beyond a cont
 
 ## Before public launch
 
-- [ ] Bound and strictly validate reader account preference and reading-progress request bodies (currently parsed with request.json without explicit byte caps; progress payload also needs unknown-field rejection).
 - [ ] Add email verification and password recovery with short-lived, single-use, hashed tokens.
-- [ ] Review account enumeration, auth throttling, and abuse protection across routes (not only login/register).
+- [ ] Review account enumeration and abuse protection across public and reader routes; current automated throttling focuses on authentication endpoints.
 - [ ] Add operational alerting and safe audit-log retention/cleanup.
 - [ ] Review Markdown rendering and any future HTML/media embeds for XSS and unsafe URL schemes.
 - [ ] Confirm all response headers, cache policy, and public/private visibility transitions with browser tests.
