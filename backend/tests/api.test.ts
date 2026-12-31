@@ -1157,3 +1157,26 @@ describe("Login throttling", () => {
     expect(valid.data.error).toBe("rate_limited");
   });
 });
+
+
+describe("Authentication rate limiting", () => {
+  it("limits repeated login attempts by client IP and returns 429 at the threshold", async () => {
+    const ip="198.51.100.77";
+    for (let attempt=1; attempt<=11; attempt++) {
+      const response=await worker.fetch(new Request("https://diada.test/api/auth/login",{
+        method:"POST",
+        headers:{"content-type":"application/json","cf-connecting-ip":ip},
+        body:"{",
+      }),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+      expect(response.status).toBe(400);
+    }
+
+    const limited=await worker.fetch(new Request("https://diada.test/api/auth/login",{
+      method:"POST",
+      headers:{"content-type":"application/json","cf-connecting-ip":ip},
+      body:"{",
+    }),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toMatchObject({error:"too_many_attempts"});
+  });
+});
