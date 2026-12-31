@@ -10,8 +10,8 @@ const site = new URL(siteOrigin);
 assert.equal(api.protocol, "https:", "Staging API must use HTTPS");
 assert.equal(site.protocol, "https:", "Staging site must use HTTPS");
 assert(
-  api.hostname.includes("staging") || api.hostname.endsWith(".workers.dev"),
-  "Refusing smoke test against a host that doesn't look like staging",
+  api.hostname.includes("staging"),
+  "Refusing smoke test unless API hostname explicitly contains staging",
 );
 
 async function call(path, options = {}) {
