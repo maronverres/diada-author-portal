@@ -19,9 +19,10 @@ async function executeSqlStatements(sql: string) {
   }
 }
 
-async function request(path: string, method = "GET", body?: unknown, token?: string) {
+async function request(path: string, method = "GET", body?: unknown, token?: string, extraHeaders?: Record<string,string>) {
   const headers = new Headers({ "content-type": "application/json" });
   if (token) headers.set("authorization", `Bearer ${token}`);
+  for (const [name,value] of Object.entries(extraHeaders || {})) headers.set(name,value);
   const req = new Request(`https://diada.test${path}`, {
     method,
     headers,
@@ -258,5 +259,45 @@ describe("Diada author API", () => {
     await request("/api/author/lore", "POST", {slug:"same-slug",entry_type:"article",title:"One",body_markdown:"body"}, author);
     const conflict = await request("/api/author/lore", "POST", {slug:"same-slug",entry_type:"article",title:"Two",body_markdown:"body"}, author);
     expect(conflict.response.status).toBe(409);
+  });
+});
+
+
+describe("browser cookie sessions", () => {
+  it("issues HttpOnly cookie, accepts it for account routes, and clears it on logout", async () => {
+    const { response, data } = await request("/api/auth/register", "POST", {
+      email: "cookie-reader@example.com",
+      password: "A-secure-test-password-123",
+      display_name: "Cookie Reader",
+    }, undefined, { origin:"https://diada.test", "x-diada-session":"cookie" });
+    expect(response.status).toBe(200);
+    expect(data.access_token).toBeUndefined();
+    expect(data.token_type).toBe("Cookie");
+    const setCookie = response.headers.get("set-cookie") || "";
+    expect(setCookie).toContain("diada_session=");
+    expect(setCookie).toContain("HttpOnly");
+    expect(setCookie).toContain("Secure");
+    expect(setCookie).toContain("SameSite=None");
+    const token = setCookie.match(/diada_session=([A-Za-z0-9_-]+)/)?.[1];
+    expect(token).toBeTruthy();
+    const me = await request("/api/auth/me", "GET", undefined, undefined, { cookie:`diada_session=${token}`, origin:"https://diada.test" });
+    expect(me.response.status).toBe(200);
+    expect(me.data.user.email).toBe("cookie-reader@example.com");
+    const logout = await request("/api/auth/logout", "POST", {}, undefined, {
+      cookie:`diada_session=${token}`, origin:"https://diada.test", "x-diada-session":"cookie",
+    });
+    expect(logout.response.status).toBe(200);
+    expect(logout.response.headers.get("set-cookie")).toContain("Max-Age=0");
+    const afterLogout = await request("/api/auth/me", "GET", undefined, undefined, { cookie:`diada_session=${token}`, origin:"https://diada.test" });
+    expect(afterLogout.response.status).toBe(401);
+  });
+
+  it("rejects cookie-authenticated state changes without the trusted origin marker", async () => {
+    const token = await register("cookie-csrf@example.com");
+    const rejected = await request("/api/account/preferences", "PATCH", { theme:"light" }, undefined, {
+      cookie:`diada_session=${token}`, origin:"https://attacker.example",
+    });
+    expect(rejected.response.status).toBe(403);
+    expect(rejected.data.error).toBe("csrf_origin_rejected");
   });
 });
