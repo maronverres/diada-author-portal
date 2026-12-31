@@ -1,0 +1,71 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+
+function loadAdapter(fetchImpl) {
+  const window = {};
+  vm.runInNewContext(fs.readFileSync("../client/account-api.js", "utf8"), {
+    window,
+    fetch: fetchImpl,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    JSON,
+    encodeURIComponent
+  });
+  return window.DiadaAccountApi;
+}
+
+function response(payload, status = 200) {
+  return { status, ok: status >= 200 && status < 300, json: async () => payload };
+}
+
+test("login posts credentials and never stores token", async () => {
+  let request;
+  const api = loadAdapter(async (url, options) => {
+    request = { url, options };
+    return response({ access_token: "test-token", user: { id: "reader-1" } });
+  });
+  const result = await api.auth.login("https://api.example/", { email: "r@example.com", password: "pass" });
+  assert.equal(request.url, "https://api.example/api/auth/login");
+  assert.equal(request.options.method, "POST");
+  assert.equal(request.options.credentials, "omit");
+  assert.deepEqual(JSON.parse(request.options.body), { email: "r@example.com", password: "pass" });
+  assert.equal(result.access_token, "test-token");
+  assert.equal("localStorage" in api, false);
+});
+
+test("account requests send bearer token and encode entry id", async () => {
+  let request;
+  const api = loadAdapter(async (url, options) => {
+    request = { url, options };
+    return response({ ok: true });
+  });
+  await api.account.saveProgress("https://api.example", "token-123", "lore/one", { progress: 0.5 });
+  assert.equal(request.url, "https://api.example/api/account/reading-progress/lore%2Fone");
+  assert.equal(request.options.method, "PUT");
+  assert.equal(request.options.headers.Authorization, "Bearer token-123");
+  assert.deepEqual(JSON.parse(request.options.body), { progress: 0.5 });
+});
+
+test("preference updates use PATCH and JSON content type", async () => {
+  let request;
+  const api = loadAdapter(async (url, options) => {
+    request = { url, options };
+    return response({ ok: true, preferences: { theme: "light" } });
+  });
+  await api.account.updatePreferences("https://api.example", "token", { theme: "light" });
+  assert.equal(request.options.method, "PATCH");
+  assert.equal(request.options.headers["Content-Type"], "application/json");
+});
+
+test("API errors retain HTTP status and stable code", async () => {
+  const api = loadAdapter(async () => response({ error: "unauthorized", message: "Session expired" }, 401));
+  await assert.rejects(api.auth.me("https://api.example", "bad-token"), error => {
+    assert.equal(error.status, 401);
+    assert.equal(error.code, "unauthorized");
+    assert.equal(error.message, "Session expired");
+    return true;
+  });
+});
