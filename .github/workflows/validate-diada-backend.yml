@@ -1,0 +1,72 @@
+name: Validate Diada backend
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'backend/**'
+      - 'client/**'
+      - 'index.html'
+      - '.github/workflows/**'
+  push:
+    branches:
+      - feature/backend-foundation
+    paths:
+      - 'backend/**'
+      - 'client/**'
+      - 'index.html'
+      - '.github/workflows/validate-diada-backend.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout backend foundation
+        uses: actions/checkout@v4
+        with:
+          ref: feature/backend-foundation
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: TypeScript check
+        run: npx tsc --noEmit
+      - name: Check browser public API adapter syntax
+        run: node --check ../client/api.js
+      - name: Check reader account API adapter syntax
+        run: node --check ../client/account-api.js
+      - name: Check author API adapter syntax
+        run: node --check ../client/author-api.js
+      - name: Check inline website script syntax
+        run: node -e "const fs=require('fs');const html=fs.readFileSync('../index.html','utf8');const scripts=[...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)];if(!scripts.length)throw Error('Inline script not found');fs.writeFileSync('/tmp/diada-inline.js',scripts.at(-1)[1]);" && node --check /tmp/diada-inline.js
+      - name: Client adapter and author workshop UI tests
+        run: node --test ../client/tests/account-api.test.cjs ../client/tests/author-api.test.cjs ../client/tests/author-workshop-ui.test.cjs
+      - name: Behavioral API tests
+        run: npm test
+      - name: Worker build dry run
+        run: npx wrangler deploy --dry-run --outdir .worker-build
+      - name: Check staging smoke script syntax
+        run: node --check scripts/staging-smoke.mjs
+      - name: Validate isolated staging config
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const config = fs.readFileSync('wrangler.staging.toml', 'utf8');
+          if (!/^name = "diada-api-staging"$/m.test(config)) throw new Error('Staging Worker name missing');
+          if (!/^database_name = "diada-db-staging"$/m.test(config)) throw new Error('Staging D1 name missing');
+          if (config.includes('dadd64b8-0555-4990-a147-325717777637')) throw new Error('Production D1 ID in staging config');
+          if (!config.includes('00000000-0000-0000-0000-000000000000')) throw new Error('Staging placeholder missing');
+          console.log('Staging template is isolated and valid.');
+          NODE
+      - name: Staging Worker dry run
+        run: npx wrangler deploy --dry-run --config wrangler.staging.toml --outdir .worker-staging-build

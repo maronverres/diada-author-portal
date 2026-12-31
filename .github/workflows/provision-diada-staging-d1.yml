@@ -1,0 +1,95 @@
+name: Provision Diada staging D1
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: diada-staging-d1-provision
+  cancel-in-progress: false
+
+jobs:
+  provision:
+    if: github.ref == 'refs/heads/feature/backend-foundation'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout staging branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/backend-foundation
+
+      - name: Validate Cloudflare credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN secret"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Missing CLOUDFLARE_ACCOUNT_ID repository variable"; exit 1; }
+
+      - name: Find or create isolated staging D1
+        id: d1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database"
+          LIST="$(curl --silent --show-error --fail \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            -H "Content-Type: application/json" "$API")"
+          echo "$LIST" | jq -e '.success == true' >/dev/null
+          DB_ID="$(echo "$LIST" | jq -r '.result[] | select(.name == "diada-db-staging") | .uuid' | head -n 1)"
+          if [ -z "$DB_ID" ]; then
+            echo "Creating isolated diada-db-staging in EU jurisdiction."
+            CREATED="$(curl --silent --show-error --fail \
+              -X POST "$API" \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              -H "Content-Type: application/json" \
+              --data '{"name":"diada-db-staging","jurisdiction":"eu"}')"
+            echo "$CREATED" | jq -e '.success == true' >/dev/null
+            DB_ID="$(echo "$CREATED" | jq -r '.result.uuid')"
+          fi
+          test -n "$DB_ID"
+          echo "database_id=$DB_ID" >> "$GITHUB_OUTPUT"
+          echo "Staging D1 is ready. UUID: $DB_ID"
+
+      - name: Update staging Wrangler config with isolated D1 ID
+        env:
+          STAGING_D1_ID: ${{ steps.d1.outputs.database_id }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path("backend/wrangler.staging.toml")
+          s = p.read_text()
+          placeholder = 'database_id = "00000000-0000-0000-0000-000000000000"'
+          actual = f'database_id = "{os.environ["STAGING_D1_ID"]}"'
+          if placeholder in s:
+              s = s.replace(placeholder, actual, 1)
+          elif actual not in s:
+              raise SystemExit("Staging config has neither expected placeholder nor this D1 ID; refusing to overwrite.")
+          p.write_text(s)
+          PY
+
+      - name: Apply migrations to staging D1 only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4.177.0 d1 migrations apply diada-db-staging --remote --config backend/wrangler.staging.toml
+
+      - name: Commit staging database ID
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add backend/wrangler.staging.toml
+          if git diff --cached --quiet; then
+            echo "Staging D1 config already has the provisioned ID."
+          else
+            git commit -m "chore: configure isolated staging D1"
+            git push origin feature/backend-foundation
+          fi
