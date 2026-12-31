@@ -54,6 +54,21 @@ async function currentUser(request: Request, env: Env) {
     "SELECT u.id,u.email,u.display_name,u.account_status,s.id AS session_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND u.account_status='active' LIMIT 1"
   ).bind(tokenHash, nowIso()).first<{id:string;email:string;display_name:string|null;account_status:string;session_id:string}>();
 }
+
+async function hasEditorialAccess(env: Env, userId: string): Promise<boolean> {
+  const role = await env.DB.prepare("SELECT 1 FROM user_roles WHERE user_id=? AND role_id IN ('role_author','role_master') LIMIT 1").bind(userId).first();
+  return Boolean(role);
+}
+async function snapshotLore(env: Env, entry: {id:string;title:string;summary:string|null;body_markdown:string;canon_status:string;visibility:string}, actorId: string, note: string) {
+  const row = await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 AS next_version FROM entry_versions WHERE entry_id=?").bind(entry.id).first<{next_version:number}>();
+  await env.DB.prepare("INSERT INTO entry_versions(id,entry_id,version_number,title,summary,body_markdown,canon_status,visibility,changed_by,change_note) VALUES(?,?,?,?,?,?,?,?,?,?)")
+    .bind(id("ver"),entry.id,row?.next_version ?? 1,entry.title,entry.summary,entry.body_markdown,entry.canon_status,entry.visibility,actorId,note.slice(0,250)).run();
+}
+async function auditLore(env: Env, actorId: string, action: string, entryId: string, details?: unknown) {
+  await env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details_json) VALUES(?,?,?,?,?,?)")
+    .bind(id("aud"),actorId,action,"lore_entry",entryId,details ? JSON.stringify(details).slice(0,2000) : null).run();
+}
+
 async function issueSession(request: Request, env: Env, userId: string) {
   const token = b64(randomBytes(32));
   const tokenHash = await sha256(token);
@@ -138,6 +153,105 @@ export default {
         const token = bearer(request);
         if (token) await env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(nowIso(),await sha256(token)).run();
         return json({ok:true},200,cors);
+      }
+
+
+      // Author content operations: elevated roles are checked server-side on every request.
+      if (url.pathname.startsWith("/api/author/")) {
+        const user = await currentUser(request, env);
+        if (!user) return json({ error: "unauthorized" }, 401, cors);
+        if (!(await hasEditorialAccess(env, user.id))) return json({ error: "forbidden" }, 403, cors);
+
+        if (url.pathname === "/api/author/lore" && request.method === "POST") {
+          let body: { slug?:string; entry_type?:string; title?:string; summary?:string|null; body_markdown?:string };
+          try { body = await request.json() as typeof body; } catch { return json({ error:"invalid_json" },400,cors); }
+          const slug = String(body.slug || "").trim().toLowerCase();
+          const entryType = String(body.entry_type || "").trim().toLowerCase();
+          const title = String(body.title || "").trim();
+          const summary = body.summary == null ? null : String(body.summary).trim().slice(0,1000);
+          const markdown = String(body.body_markdown || "");
+          if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 120 || !entryType || entryType.length > 60 || !title || title.length > 250 || markdown.length > 100000)
+            return json({ error:"invalid_lore_fields" },400,cors);
+          const entryId = id("lore");
+          try {
+            await env.DB.prepare("INSERT INTO lore_entries(id,slug,entry_type,title,summary,body_markdown,canon_status,visibility,created_by,updated_by) VALUES(?,?,?,?,?,?,'draft','private',?,?)")
+              .bind(entryId,slug,entryType,title,summary,markdown,user.id,user.id).run();
+          } catch { return json({ error:"slug_conflict" },409,cors); }
+          const created = {id:entryId,title,summary,body_markdown:markdown,canon_status:"draft",visibility:"private"};
+          await snapshotLore(env,created,user.id,"Initial draft");
+          await auditLore(env,user.id,"lore.create_draft",entryId,{slug,entry_type:entryType});
+          return json({ ok:true, item:{id:entryId,slug,entry_type:entryType,title,summary,body_markdown:markdown,canon_status:"draft",visibility:"private"} },201,cors);
+        }
+
+        const versionsMatch = url.pathname.match(/^\/api\/author\/lore\/([a-zA-Z0-9_-]+)\/versions$/);
+        if (versionsMatch && request.method === "GET") {
+          const result = await env.DB.prepare("SELECT id,version_number,title,summary,body_markdown,canon_status,visibility,changed_by,change_note,created_at FROM entry_versions WHERE entry_id=? ORDER BY version_number DESC")
+            .bind(versionsMatch[1]).all();
+          return json({items:result.results,count:result.results.length},200,cors);
+        }
+
+        const publishMatch = url.pathname.match(/^\/api\/author\/lore\/([a-zA-Z0-9_-]+)\/publish$/);
+        if (publishMatch && request.method === "POST") {
+          const entry = await env.DB.prepare("SELECT id,slug,entry_type,title,summary,body_markdown,canon_status,visibility FROM lore_entries WHERE id=? AND deleted_at IS NULL").bind(publishMatch[1]).first<{id:string;slug:string;entry_type:string;title:string;summary:string|null;body_markdown:string;canon_status:string;visibility:string}>();
+          if (!entry) return json({error:"not_found"},404,cors);
+          if (!entry.title.trim() || !entry.body_markdown.trim() || !entry.slug || !entry.entry_type) return json({error:"publish_validation_failed"},400,cors);
+          await snapshotLore(env,entry,user.id,"Before publish");
+          await env.DB.prepare("UPDATE lore_entries SET canon_status='canon',visibility='public',published_at=COALESCE(published_at,?),updated_by=?,updated_at=? WHERE id=?")
+            .bind(nowIso(),user.id,nowIso(),entry.id).run();
+          await auditLore(env,user.id,"lore.publish",entry.id);
+          return json({ok:true,id:entry.id,canon_status:"canon",visibility:"public"},200,cors);
+        }
+
+        const unpublishMatch = url.pathname.match(/^\/api\/author\/lore\/([a-zA-Z0-9_-]+)\/unpublish$/);
+        if (unpublishMatch && request.method === "POST") {
+          const entry = await env.DB.prepare("SELECT id,title,summary,body_markdown,canon_status,visibility FROM lore_entries WHERE id=? AND deleted_at IS NULL").bind(unpublishMatch[1]).first<{id:string;title:string;summary:string|null;body_markdown:string;canon_status:string;visibility:string}>();
+          if (!entry) return json({error:"not_found"},404,cors);
+          await snapshotLore(env,entry,user.id,"Before unpublish");
+          await env.DB.prepare("UPDATE lore_entries SET visibility='private',updated_by=?,updated_at=? WHERE id=?").bind(user.id,nowIso(),entry.id).run();
+          await auditLore(env,user.id,"lore.unpublish",entry.id);
+          return json({ok:true,id:entry.id,visibility:"private"},200,cors);
+        }
+
+        const restoreMatch = url.pathname.match(/^\/api\/author\/lore\/([a-zA-Z0-9_-]+)\/restore\/([a-zA-Z0-9_-]+)$/);
+        if (restoreMatch && request.method === "POST") {
+          const entry = await env.DB.prepare("SELECT id,title,summary,body_markdown,canon_status,visibility FROM lore_entries WHERE id=? AND deleted_at IS NULL").bind(restoreMatch[1]).first<{id:string;title:string;summary:string|null;body_markdown:string;canon_status:string;visibility:string}>();
+          const version = await env.DB.prepare("SELECT title,summary,body_markdown,canon_status,visibility FROM entry_versions WHERE id=? AND entry_id=?").bind(restoreMatch[2],restoreMatch[1]).first<{title:string;summary:string|null;body_markdown:string;canon_status:string;visibility:string}>();
+          if (!entry || !version) return json({error:"not_found"},404,cors);
+          await snapshotLore(env,entry,user.id,"Before restore");
+          // Restore content, but keep it private until an explicit publish action.
+          await env.DB.prepare("UPDATE lore_entries SET title=?,summary=?,body_markdown=?,canon_status=?,visibility='private',updated_by=?,updated_at=? WHERE id=?")
+            .bind(version.title,version.summary,version.body_markdown,version.canon_status,user.id,nowIso(),entry.id).run();
+          await auditLore(env,user.id,"lore.restore",entry.id,{version_id:restoreMatch[2]});
+          return json({ok:true,id:entry.id,restored_version:restoreMatch[2],visibility:"private"},200,cors);
+        }
+
+        const editMatch = url.pathname.match(/^\/api\/author\/lore\/([a-zA-Z0-9_-]+)$/);
+        if (editMatch && request.method === "PATCH") {
+          let body: {slug?:string;entry_type?:string;title?:string;summary?:string|null;body_markdown?:string;canon_status?:string;visibility?:string};
+          try { body = await request.json() as typeof body; } catch { return json({error:"invalid_json"},400,cors); }
+          const entry = await env.DB.prepare("SELECT id,slug,entry_type,title,summary,body_markdown,canon_status,visibility FROM lore_entries WHERE id=? AND deleted_at IS NULL").bind(editMatch[1]).first<any>();
+          if (!entry) return json({error:"not_found"},404,cors);
+          const allowed = ["slug","entry_type","title","summary","body_markdown","canon_status","visibility"];
+          if (!Object.keys(body).length || Object.keys(body).some(key=>!allowed.includes(key))) return json({error:"invalid_lore_fields"},400,cors);
+          const next = {...entry};
+          if (body.slug !== undefined) next.slug = String(body.slug).trim().toLowerCase();
+          if (body.entry_type !== undefined) next.entry_type = String(body.entry_type).trim().toLowerCase();
+          if (body.title !== undefined) next.title = String(body.title).trim();
+          if (body.summary !== undefined) next.summary = body.summary === null ? null : String(body.summary).trim().slice(0,1000);
+          if (body.body_markdown !== undefined) next.body_markdown = String(body.body_markdown);
+          if (body.canon_status !== undefined) next.canon_status = String(body.canon_status);
+          if (body.visibility !== undefined) next.visibility = String(body.visibility);
+          if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(next.slug) || next.slug.length>120 || !next.entry_type || next.entry_type.length>60 || !next.title || next.title.length>250 || next.body_markdown.length>100000 || !["canon","draft","hypothesis","legend","open_question"].includes(next.canon_status) || !["private","unlisted"].includes(next.visibility))
+            return json({error:"invalid_lore_fields"},400,cors);
+          await snapshotLore(env,entry,user.id,"Before edit");
+          try {
+            await env.DB.prepare("UPDATE lore_entries SET slug=?,entry_type=?,title=?,summary=?,body_markdown=?,canon_status=?,visibility=?,updated_by=?,updated_at=? WHERE id=?")
+              .bind(next.slug,next.entry_type,next.title,next.summary,next.body_markdown,next.canon_status,next.visibility,user.id,nowIso(),entry.id).run();
+          } catch { return json({error:"slug_conflict"},409,cors); }
+          await auditLore(env,user.id,"lore.update",entry.id);
+          return json({ok:true,item:{id:entry.id,slug:next.slug,entry_type:next.entry_type,title:next.title,summary:next.summary,body_markdown:next.body_markdown,canon_status:next.canon_status,visibility:next.visibility}},200,cors);
+        }
+        return json({error:"not_found"},404,cors);
       }
 
       // Reader account endpoints: all records are scoped to the authenticated user.
