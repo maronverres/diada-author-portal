@@ -516,7 +516,8 @@ describe("Author media API", () => {
 describe("Media upload rollback when audit logging fails", () => {
   it("removes the blob and metadata if the upload audit insert fails", async () => {
     const author=await register("media-upload-audit-failure@example.test");
-    await grantAuthor(author);
+    const me=await request("/api/auth/me","GET",undefined,author);
+    await DB.prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?, 'role_author')").bind(me.data.user.id).run();
     await DB.prepare("CREATE TRIGGER reject_media_upload_audit BEFORE INSERT ON audit_log WHEN NEW.action='media.upload' BEGIN SELECT RAISE(ABORT, 'simulated audit failure'); END").run();
     const png=Uint8Array.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x01]);
     try {
