@@ -2,6 +2,14 @@ name: Validate Diada backend
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'backend/**'
+      - 'client/**'
+      - 'index.html'
+      - '.github/workflows/validate-diada-backend.yml'
   push:
     branches:
       - feature/backend-foundation
