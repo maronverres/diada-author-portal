@@ -104,12 +104,12 @@ async function rateLimited(request: Request, env: Env): Promise<boolean> {
     .bind(count, count >= 12 ? addMinutes(15) : null, key).run();
   return count >= 12;
 }
-async function authResponse(request: Request, env: Env, user: {id:string;email:string;display_name:string|null}) {
+async function authResponse(request: Request, env: Env, user: {id:string;email:string;display_name:string|null}, cors: HeadersInit) {
   const token = await issueSession(request,env,user.id);
   const roles = await env.DB.prepare("SELECT r.role_key FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=?").bind(user.id).all<{role_key:string}>();
   const profile = { id:user.id,email:user.email,display_name:user.display_name,roles:roles.results.map(r=>r.role_key) };
   if (request.headers.get("X-Diada-Session") === "cookie") {
-    return json({ user:profile, token_type:"Cookie", expires_in:30*24*60*60 },200,{ "set-cookie":sessionCookie(token) });
+    return json({ user:profile, token_type:"Cookie", expires_in:30*24*60*60 },200,{ ...cors, "set-cookie":sessionCookie(token) });
   }
   return json({ user:profile, access_token:token, token_type:"Bearer", expires_in:30*24*60*60 });
 }
@@ -145,7 +145,7 @@ export default {
           env.DB.prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?, 'role_reader')").bind(userId),
           env.DB.prepare("INSERT INTO user_preferences(user_id) VALUES(?)").bind(userId),
         ]);
-        return authResponse(request,env,{id:userId,email,display_name:displayName});
+        return authResponse(request,env,{id:userId,email,display_name:displayName},cors);
       }
 
       if (url.pathname === "/api/auth/login" && request.method === "POST") {
@@ -157,7 +157,7 @@ export default {
           .bind(email).first<{id:string;email:string;display_name:string|null;account_status:string;password_hash:string}>();
         const valid = row && row.account_status === "active" && await verifyPassword(password,row.password_hash);
         if (!valid) return json({error:"invalid_credentials"},401,cors);
-        return authResponse(request,env,{id:row.id,email:row.email,display_name:row.display_name});
+        return authResponse(request,env,{id:row.id,email:row.email,display_name:row.display_name},cors);
       }
 
       if (url.pathname === "/api/auth/me" && request.method === "GET") {
