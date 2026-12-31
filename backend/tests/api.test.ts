@@ -870,3 +870,45 @@ describe("Lore relation audit atomicity", () => {
     }
   });
 });
+
+
+describe("Publish and unpublish audit atomicity", () => {
+  async function authorToken(email: string) {
+    const token = await register(email);
+    const me = await request("/api/auth/me", "GET", undefined, token);
+    await DB.prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?, 'role_author')").bind(me.data.user.id).run();
+    return token;
+  }
+
+  it("keeps a draft private and creates no version if publish audit fails", async () => {
+    const author = await authorToken("publish-audit-failure@example.test");
+    await seedLore("publish-audit-entry", "private", "draft");
+    await DB.prepare("CREATE TRIGGER reject_publish_audit BEFORE INSERT ON audit_log WHEN NEW.action='lore.publish' BEGIN SELECT RAISE(ABORT, 'simulated audit failure'); END").run();
+    try {
+      const result = await request("/api/author/lore/publish-audit-entry/publish", "POST", {}, author);
+      expect(result.response.status).toBe(500);
+      const entry = await DB.prepare("SELECT canon_status,visibility FROM lore_entries WHERE id='publish-audit-entry'").first<any>();
+      expect(entry).toEqual({canon_status:"draft",visibility:"private"});
+      expect(await DB.prepare("SELECT id FROM entry_versions WHERE entry_id='publish-audit-entry'").first()).toBeNull();
+      expect(await DB.prepare("SELECT id FROM audit_log WHERE action='lore.publish'").first()).toBeNull();
+    } finally {
+      await DB.prepare("DROP TRIGGER IF EXISTS reject_publish_audit").run();
+    }
+  });
+
+  it("keeps public visibility and creates no version if unpublish audit fails", async () => {
+    const author = await authorToken("unpublish-audit-failure@example.test");
+    await seedLore("unpublish-audit-entry", "public", "canon");
+    await DB.prepare("CREATE TRIGGER reject_unpublish_audit BEFORE INSERT ON audit_log WHEN NEW.action='lore.unpublish' BEGIN SELECT RAISE(ABORT, 'simulated audit failure'); END").run();
+    try {
+      const result = await request("/api/author/lore/unpublish-audit-entry/unpublish", "POST", {}, author);
+      expect(result.response.status).toBe(500);
+      const entry = await DB.prepare("SELECT canon_status,visibility FROM lore_entries WHERE id='unpublish-audit-entry'").first<any>();
+      expect(entry).toEqual({canon_status:"canon",visibility:"public"});
+      expect(await DB.prepare("SELECT id FROM entry_versions WHERE entry_id='unpublish-audit-entry'").first()).toBeNull();
+      expect(await DB.prepare("SELECT id FROM audit_log WHERE action='lore.unpublish'").first()).toBeNull();
+    } finally {
+      await DB.prepare("DROP TRIGGER IF EXISTS reject_unpublish_audit").run();
+    }
+  });
+});
