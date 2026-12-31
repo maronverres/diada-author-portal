@@ -481,6 +481,29 @@ describe("Diada author API", () => {
 
 
 
+describe("Authentication throttling", () => {
+  it("blocks repeated login attempts from one client after the configured threshold", async () => {
+    const headers = { "cf-connecting-ip": "198.51.100.77" };
+    for (let attempt = 1; attempt <= 11; attempt++) {
+      const result = await request("/api/auth/login", "POST", {
+        email: "not-found@example.test", password: "A-secure-test-password-123",
+      }, undefined, headers);
+      expect(result.response.status).toBe(401);
+    }
+    const blocked = await request("/api/auth/login", "POST", {
+      email: "not-found@example.test", password: "A-secure-test-password-123",
+    }, undefined, headers);
+    expect(blocked.response.status).toBe(429);
+    expect(blocked.data.error).toBe("too_many_attempts");
+    const stillBlocked = await request("/api/auth/register", "POST", {
+      email: "blocked-register@example.test", password: "A-secure-test-password-123",
+    }, undefined, headers);
+    expect(stillBlocked.response.status).toBe(429);
+    expect(stillBlocked.data.error).toBe("too_many_attempts");
+  });
+});
+
+
 describe("Login credential bounds", () => {
   it("rejects oversized email and password values before password verification", async () => {
     for (const payload of [
