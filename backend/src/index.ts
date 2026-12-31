@@ -442,10 +442,19 @@ export default {
           const entry = await env.DB.prepare("SELECT id,slug,entry_type,title,summary,body_markdown,canon_status,visibility FROM lore_entries WHERE id=? AND deleted_at IS NULL").bind(publishMatch[1]).first<{id:string;slug:string;entry_type:string;title:string;summary:string|null;body_markdown:string;canon_status:string;visibility:string}>();
           if (!entry) return json({error:"not_found"},404,cors);
           if (!entry.title.trim() || !entry.body_markdown.trim() || !entry.slug || !entry.entry_type) return json({error:"publish_validation_failed"},400,cors);
-          await snapshotLore(env,entry,user.id,"Before publish");
-          await env.DB.prepare("UPDATE lore_entries SET canon_status='canon',visibility='public',published_at=COALESCE(published_at,?),updated_by=?,updated_at=? WHERE id=?")
-            .bind(nowIso(),user.id,nowIso(),entry.id).run();
-          await auditLore(env,user.id,"lore.publish",entry.id);
+          const versionRow=await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 AS next_version FROM entry_versions WHERE entry_id=?").bind(entry.id).first<{next_version:number}>();
+          const versionId=id("ver"), auditId=id("aud"), timestamp=nowIso(), versionNumber=versionRow?.next_version??1;
+          try {
+            // Snapshot, publication state and audit record commit together.
+            await env.DB.batch([
+              env.DB.prepare("INSERT INTO entry_versions(id,entry_id,version_number,title,summary,body_markdown,canon_status,visibility,changed_by,change_note) VALUES(?,?,?,?,?,?,?,?,?,?)")
+                .bind(versionId,entry.id,versionNumber,entry.title,entry.summary,entry.body_markdown,entry.canon_status,entry.visibility,user.id,"Before publish"),
+              env.DB.prepare("UPDATE lore_entries SET canon_status='canon',visibility='public',published_at=COALESCE(published_at,?),updated_by=?,updated_at=? WHERE id=?")
+                .bind(timestamp,user.id,timestamp,entry.id),
+              env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details_json) VALUES(?,?,?,?,?,?)")
+                .bind(auditId,user.id,"lore.publish","lore_entry",entry.id,null)
+            ]);
+          } catch { return json({error:"publish_failed"},500,cors); }
           return json({ok:true,id:entry.id,canon_status:"canon",visibility:"public"},200,cors);
         }
 
@@ -453,9 +462,19 @@ export default {
         if (unpublishMatch && request.method === "POST") {
           const entry = await env.DB.prepare("SELECT id,title,summary,body_markdown,canon_status,visibility FROM lore_entries WHERE id=? AND deleted_at IS NULL").bind(unpublishMatch[1]).first<{id:string;title:string;summary:string|null;body_markdown:string;canon_status:string;visibility:string}>();
           if (!entry) return json({error:"not_found"},404,cors);
-          await snapshotLore(env,entry,user.id,"Before unpublish");
-          await env.DB.prepare("UPDATE lore_entries SET visibility='private',updated_by=?,updated_at=? WHERE id=?").bind(user.id,nowIso(),entry.id).run();
-          await auditLore(env,user.id,"lore.unpublish",entry.id);
+          const versionRow=await env.DB.prepare("SELECT COALESCE(MAX(version_number),0)+1 AS next_version FROM entry_versions WHERE entry_id=?").bind(entry.id).first<{next_version:number}>();
+          const versionId=id("ver"), auditId=id("aud"), timestamp=nowIso(), versionNumber=versionRow?.next_version??1;
+          try {
+            // Snapshot, visibility change and audit record commit together.
+            await env.DB.batch([
+              env.DB.prepare("INSERT INTO entry_versions(id,entry_id,version_number,title,summary,body_markdown,canon_status,visibility,changed_by,change_note) VALUES(?,?,?,?,?,?,?,?,?,?)")
+                .bind(versionId,entry.id,versionNumber,entry.title,entry.summary,entry.body_markdown,entry.canon_status,entry.visibility,user.id,"Before unpublish"),
+              env.DB.prepare("UPDATE lore_entries SET visibility='private',updated_by=?,updated_at=? WHERE id=?")
+                .bind(user.id,timestamp,entry.id),
+              env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details_json) VALUES(?,?,?,?,?,?)")
+                .bind(auditId,user.id,"lore.unpublish","lore_entry",entry.id,null)
+            ]);
+          } catch { return json({error:"unpublish_failed"},500,cors); }
           return json({ok:true,id:entry.id,visibility:"private"},200,cors);
         }
 
