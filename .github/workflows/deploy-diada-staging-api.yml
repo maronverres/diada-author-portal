@@ -38,7 +38,12 @@ jobs:
       - name: Validate isolated staging configuration
         working-directory: backend
         run: |
-          node -e "const fs=require('fs');const c=fs.readFileSync('wrangler.staging.toml','utf8');if(!c.includes('name = \\"diada-api-staging\\"'))throw Error('Wrong Worker name');if(!c.includes('database_name = \\"diada-db-staging\\"'))throw Error('Wrong D1 database');if(!c.includes('bucket_name = \\"diada-media-staging\\"'))throw Error('Wrong R2 bucket');if(c.includes('00000000-0000-0000-0000-000000000000'))throw Error('D1 ID placeholder remains');if(c.includes('diada-api\\\\"')||c.includes('database_name = \\"diada-db\\\\"'))throw Error('Production resource reference detected');"
+          grep -Fq 'name = "diada-api-staging"' wrangler.staging.toml
+          grep -Fq 'database_name = "diada-db-staging"' wrangler.staging.toml
+          grep -Fq 'bucket_name = "diada-media-staging"' wrangler.staging.toml
+          grep -Fq 'database_id = "c1679a1f-0f0c-4a0f-bfc7-49ad841a4b4d"' wrangler.staging.toml
+          ! grep -Fq 'database_name = "diada-db"' wrangler.staging.toml
+          ! grep -Fq 'name = "diada-api"' wrangler.staging.toml
       - name: Create isolated staging R2 bucket if missing
         working-directory: backend
         env:
