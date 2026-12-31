@@ -10,5 +10,5 @@ compatibility_date = "2026-12-30"
 [[d1_databases]]
 binding = "DB"
 database_name = "diada-db"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "dadd64b8-0555-4990-a147-325717777637"
 migrations_dir = "schema"
