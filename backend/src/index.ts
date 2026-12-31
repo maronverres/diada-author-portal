@@ -246,8 +246,15 @@ export default {
             await env.MEDIA.delete(storageKey);
             return json({error:"media_metadata_failed"},500,cors);
           }
-          await env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details_json) VALUES(?,?,?,?,?,?)")
-            .bind(id("aud"),user.id,"media.upload","media_asset",mediaId,JSON.stringify({entry_id:entryId,mime_type:mime,size_bytes:bytes.length}).slice(0,2000)).run();
+          try {
+            await env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details_json) VALUES(?,?,?,?,?,?)")
+              .bind(id("aud"),user.id,"media.upload","media_asset",mediaId,JSON.stringify({entry_id:entryId,mime_type:mime,size_bytes:bytes.length}).slice(0,2000)).run();
+          } catch {
+            // Compensate both stores if audit persistence fails after upload metadata.
+            try { await env.DB.prepare("DELETE FROM media_assets WHERE id=?").bind(mediaId).run(); } catch {}
+            try { await env.MEDIA.delete(storageKey); } catch {}
+            return json({error:"media_audit_failed"},500,cors);
+          }
           return json({ok:true,item:{id:mediaId,entry_id:entryId,media_type:mediaType,filename,mime_type:mime,size_bytes:bytes.length,alt_text:null,caption:null}},201,cors);
         }
 
@@ -256,10 +263,22 @@ export default {
           if (!env.MEDIA) return json({error:"media_storage_unavailable"},503,cors);
           const asset=await env.DB.prepare("SELECT id,storage_key,entry_id FROM media_assets WHERE id=?").bind(mediaDeleteMatch[1]).first<{id:string;storage_key:string;entry_id:string|null}>();
           if (!asset) return json({error:"not_found"},404,cors);
-          await env.MEDIA.delete(asset.storage_key);
-          await env.DB.prepare("DELETE FROM media_assets WHERE id=?").bind(asset.id).run();
-          await env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details_json) VALUES(?,?,?,?,?,?)")
-            .bind(id("aud"),user.id,"media.delete","media_asset",asset.id,JSON.stringify({entry_id:asset.entry_id}).slice(0,2000)).run();
+          // Persist audit and metadata removal atomically before deleting the blob.
+          try {
+            await env.DB.batch([
+              env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details_json) VALUES(?,?,?,?,?,?)")
+                .bind(id("aud"),user.id,"media.delete","media_asset",asset.id,JSON.stringify({entry_id:asset.entry_id}).slice(0,2000)),
+              env.DB.prepare("DELETE FROM media_assets WHERE id=?").bind(asset.id),
+            ]);
+          } catch {
+            return json({error:"media_metadata_delete_failed"},500,cors);
+          }
+          try {
+            await env.MEDIA.delete(asset.storage_key);
+          } catch {
+            // The metadata is already removed; report storage cleanup failure for operators.
+            return json({error:"media_storage_delete_failed"},500,cors);
+          }
           return json({ok:true,id:asset.id},200,cors);
         }
 
