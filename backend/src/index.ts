@@ -143,7 +143,7 @@ async function authResponse(request: Request, env: Env, user: {id:string;email:s
   if (request.headers.get("X-Diada-Session") === "cookie") {
     return json({ user:profile, token_type:"Cookie", expires_in:30*24*60*60 },200,{ ...cors, "set-cookie":sessionCookie(token) });
   }
-  return json({ user:profile, access_token:token, token_type:"Bearer", expires_in:30*24*60*60 });
+  return json({ user:profile, access_token:token, token_type:"Bearer", expires_in:30*24*60*60 },200,cors);
 }
 
 export default {
