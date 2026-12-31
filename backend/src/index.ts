@@ -206,7 +206,7 @@ export default {
           }
           const mediaId=id("med");
           const storageKey="media/"+mediaId+"."+format.ext;
-          const filename=(request.headers.get("X-Media-Filename")||"image."+format.ext).replace(/[\/\\r\\n\\0]/g,"_").slice(0,150)||"image."+format.ext;
+          const filename=(request.headers.get("X-Media-Filename")||"image."+format.ext).replace(/[\/\r\n\0]/g,"_").slice(0,150)||"image."+format.ext;
           const mediaType=(url.searchParams.get("media_type")||"image").trim();
           if (!["image","map","diagram"].includes(mediaType)) return json({error:"invalid_media_type"},400,cors);
           await env.MEDIA.put(storageKey,bytes,{httpMetadata:{contentType:mime,cacheControl:"private, no-store"}});
