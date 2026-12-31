@@ -12,3 +12,4 @@ binding = "DB"
 database_name = "diada-db-staging"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "schema"
+\n# PRIVATE staging media bucket. Create this bucket separately before a staging deploy.\n[[r2_buckets]]\nbinding = "MEDIA"\nbucket_name = "diada-media-staging"\n
