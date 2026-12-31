@@ -395,6 +395,21 @@ describe("Author media API", () => {
     await DB.prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?, 'role_author')").bind(me.data.user.id).run();
   }
 
+  it("blocks reader accounts from media upload and delete operations", async () => {
+    const reader=await register("media-write-reader@example.test");
+    const png=Uint8Array.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x01]);
+    const upload=await worker.fetch(new Request("https://diada.test/api/author/media",{
+      method:"POST",headers:{authorization:"Bearer "+reader,"content-type":"image/png"},body:png,
+    }),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(upload.status).toBe(403);
+    expect((await DB.prepare("SELECT COUNT(*) AS count FROM media_assets").first<{count:number}>())!.count).toBe(0);
+    expect((await MEDIA.list()).objects).toHaveLength(0);
+
+    const deleteResponse=await request("/api/author/media/med_nonexistent","DELETE",undefined,reader);
+    expect(deleteResponse.response.status).toBe(403);
+    expect(deleteResponse.data.error).toBe("forbidden");
+  });
+
   it("accepts only validated raster images from authors and keeps attached draft media private", async () => {
     const reader=await register("media-reader@example.test");
     const author=await register("media-author@example.test");
