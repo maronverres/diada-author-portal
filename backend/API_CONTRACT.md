@@ -164,10 +164,10 @@ Edits allowed content fields: slug, entry_type, title, summary, body_markdown, c
 
 All relation endpoints require an active author/master session.
 
-- `GET /api/author/lore/{id}/relations` lists outgoing links from a lore entry, including target metadata and private editorial target records.
+- `GET /api/author/lore/{id}/relations` lists both outgoing and incoming links from/to a lore entry. Each item includes `direction` (`outgoing` or `incoming`), relation metadata, and the linked entry's metadata (`linked_entry_id`, `linked_title`, `linked_slug`, `linked_type`, `linked_status`, `linked_visibility`), including private editorial records.
 - `POST /api/author/lore/{id}/relations` creates an outgoing link. JSON body: `{ "to_entry_id": "lore_…", "relation_type": "located_in", "description": "Optional explanation" }`. Both entries must exist and not be soft-deleted. Self-links and invalid relation types are rejected; duplicate (source,target,type) returns `409 relation_conflict`. Description is limited to 1000 characters.
 - `DELETE /api/author/relations/{relation-id}` removes an existing relation.
-- Create/delete operations are written to the editorial audit log. Relation list/create/delete are implemented and covered by API tests on the feature branch only; not deployed.
+- Create/delete operations are written to the editorial audit log. Relation list/create/delete are implemented and covered by API tests, including incoming and outgoing relation listing, on the feature branch only; not deployed.
 
 ### `POST /api/author/lore/{id}/publish`
 
