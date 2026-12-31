@@ -187,6 +187,28 @@ Restores content/status from a version, snapshots the current state first, and f
 
 The current test suite checks reader denial, draft invisibility, edit/version creation, publish/unpublish visibility, invalid content, slug conflict, and audit records. These routes are code and CI-tested only; they are not deployed.
 
+## Author media API (feature branch, R2 binding required)
+
+All author media routes require a valid session and server-assigned author/master role. Upload is not enabled until the Worker has a private R2 bucket bound as `MEDIA`.
+
+### `POST /api/author/media?entry_id={optional-lore-id}&media_type=image|map|diagram`
+
+Upload raw image bytes (not JSON or multipart). Allowed `Content-Type`: `image/png`, `image/jpeg`, `image/webp`. Max size 5 MiB. The Worker validates MIME allowlist and basic file signature, creates a random opaque media ID/storage key, writes the object to R2 and metadata to D1, and records an audit event. Optional `X-Media-Filename` is sanitized and stored as metadata only. SVG, empty files, oversized files, unsupported MIME, and signature mismatches are rejected. Returns `201` with metadata only; never returns the storage key or R2 URL. Missing R2 binding returns `503 media_storage_unavailable`.
+
+### `GET /api/author/media?entry_id={optional-lore-id}`
+
+Author/master-only metadata listing; no storage key or object URL in results.
+
+### `GET /api/media/{media-id}`
+
+Serves the object only if attached to an entry that is public + canon + not soft-deleted, or if the requester has author/master access. Unattached and draft media are not public. Response uses stored raster MIME, `X-Content-Type-Options: nosniff`, generated inline filename, and private/no-store caching for non-public assets. Missing metadata/object returns 404.
+
+### `DELETE /api/author/media/{media-id}`
+
+Author/master-only. Removes the R2 object and D1 metadata, then records an audit event. Production deletion/cleanup policies remain subject to review.
+
+These routes are implemented and covered by Miniflare D1/R2 behavior tests on the feature branch only. They are not deployed. Staging R2 bucket creation and upload/serve/delete smoke testing are still pending.
+
 ## Client integration order
 
 1. Keep public browsing on existing static UI until API data parity is checked.
