@@ -1045,3 +1045,19 @@ describe("Cookie CSRF marker enforcement", () => {
     expect(await unchanged.json()).toMatchObject({preferences:{theme:"dark"}});
   });
 });
+
+
+describe("Expired session enforcement", () => {
+  it("rejects expired bearer sessions on identity, reader, and author routes", async () => {
+    const token=await register("expired-session@example.test");
+    const me=await request("/api/auth/me","GET",undefined,token);
+    expect(me.response.status).toBe(200);
+    await DB.prepare("UPDATE sessions SET expires_at='2000-01-01T00:00:00.000Z' WHERE user_id=?").bind(me.data.user.id).run();
+
+    for (const path of ["/api/auth/me","/api/account/preferences","/api/account/favorites","/api/account/reading-progress","/api/author/lore"]) {
+      const result=await request(path,"GET",undefined,token);
+      expect(result.response.status).toBe(401);
+      expect(result.data.error).toBe("unauthorized");
+    }
+  });
+});
