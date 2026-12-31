@@ -1184,7 +1184,7 @@ describe("Authentication rate limiting", () => {
 describe("Shared authentication rate limit", () => {
   it("applies login abuse throttling to registration from the same client IP", async () => {
     const ip="198.51.100.91";
-    for(let attempt=1;attempt<=11;attempt++){
+    for(let attempt=1;attempt<=10;attempt++){
       const login=await worker.fetch(new Request("https://diada.test/api/auth/login",{
         method:"POST",
         headers:{"content-type":"application/json","cf-connecting-ip":ip},
