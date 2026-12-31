@@ -1209,7 +1209,7 @@ describe("Authentication rate limit window reset", () => {
   it("clears an expired attempt window and permits a fresh bounded request", async () => {
     const ip="198.51.100.78";
     const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("diada-auth:"+ip)));
-    const keyHash=btoa(String.fromCharCode(...digest)).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+    const keyHash=btoa(String.fromCharCode(...digest)).replace(/[+]/g,"-").replace(/[\/]/g,"_").replace(/=+$/g,"");
     await DB.prepare("INSERT INTO auth_rate_limits(key_hash,attempt_count,window_started_at,blocked_until) VALUES(?,12,?,?)")
       .bind(keyHash,new Date(Date.now()-20*60_000).toISOString(),new Date(Date.now()+15*60_000).toISOString()).run();
 
