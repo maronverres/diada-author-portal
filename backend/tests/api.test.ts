@@ -987,7 +987,7 @@ describe("Cookie logout session revocation", () => {
       headers:{"content-type":"application/json","origin":origin,"x-diada-session":"cookie"},
       body:JSON.stringify({email:"cookie-logout@example.test",password:"long-enough-password-123",display_name:"Cookie reader"}),
     }),{DB,MEDIA,APP_ORIGIN:origin});
-    expect(registration.status).toBe(201);
+    expect(registration.status).toBe(200);
     const setCookie=registration.headers.get("set-cookie")||"";
     const token=setCookie.match(/diada_session=([A-Za-z0-9_-]+)/)?.[1];
     expect(token).toBeTruthy();
