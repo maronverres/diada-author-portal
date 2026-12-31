@@ -923,6 +923,11 @@ describe("Account suspension enforcement", () => {
 
     await DB.prepare("UPDATE users SET account_status='suspended' WHERE id=?").bind(me.data.user.id).run();
 
+    const loginAfterSuspension = await request("/api/auth/login", "POST", { email: "suspended-session@example.test", password: "A-secure-test-password-123" });
+    expect(loginAfterSuspension.response.status).toBe(401);
+    expect(loginAfterSuspension.data.error).toBe("invalid_credentials");
+    expect(await DB.prepare("SELECT COUNT(*) AS count FROM sessions WHERE user_id=?").bind(me.data.user.id).first<{count:number}>()).toMatchObject({count:1});
+
     const current = await request("/api/auth/me", "GET", undefined, token);
     expect(current.response.status).toBe(401);
     expect(current.data.error).toBe("unauthorized");
