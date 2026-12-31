@@ -204,3 +204,59 @@ describe("Diada reader API", () => {
   });
 
 });
+
+
+describe("Diada author API", () => {
+  async function grantAuthor(token: string) {
+    const me = await request("/api/auth/me", "GET", undefined, token);
+    await DB.prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?, 'role_author')").bind(me.data.user.id).run();
+  }
+
+  it("denies reader role and keeps author operations behind server-side role checks", async () => {
+    const reader = await register("author-denied@example.test");
+    const denied = await request("/api/author/lore", "POST", {slug:"reader-draft",entry_type:"article",title:"Reader draft",body_markdown:"text"}, reader);
+    expect(denied.response.status).toBe(403);
+    expect(denied.data.error).toBe("forbidden");
+  });
+
+  it("creates private drafts, versions edits, publishes canon, and unpublishes from public API", async () => {
+    const author = await register("author-ops@example.test");
+    await grantAuthor(author);
+    const created = await request("/api/author/lore", "POST", {
+      slug:"test-author-entry",entry_type:"region",title:"Test Author Entry",summary:"Initial",body_markdown:"# First draft",
+    }, author);
+    expect(created.response.status).toBe(201);
+    const entryId = created.data.item.id as string;
+    expect(created.data.item).toMatchObject({canon_status:"draft",visibility:"private"});
+    expect((await request("/api/lore/" + entryId)).response.status).toBe(404);
+
+    const edit = await request("/api/author/lore/" + entryId, "PATCH", {title:"Updated Title",body_markdown:"# Revised"}, author);
+    expect(edit.response.status).toBe(200);
+    expect(edit.data.item.title).toBe("Updated Title");
+    const versions = await request("/api/author/lore/" + entryId + "/versions", "GET", undefined, author);
+    expect(versions.response.status).toBe(200);
+    expect(versions.data.count).toBeGreaterThanOrEqual(2);
+    expect(versions.data.items.some((v:any)=>v.title==="Test Author Entry")).toBe(true);
+
+    const published = await request("/api/author/lore/" + entryId + "/publish", "POST", {}, author);
+    expect(published.response.status).toBe(200);
+    expect(published.data).toMatchObject({canon_status:"canon",visibility:"public"});
+    expect((await request("/api/lore/" + entryId)).response.status).toBe(200);
+
+    const unpublish = await request("/api/author/lore/" + entryId + "/unpublish", "POST", {}, author);
+    expect(unpublish.response.status).toBe(200);
+    expect((await request("/api/lore/" + entryId)).response.status).toBe(404);
+    const audit = await DB.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE target_id=?").bind(entryId).first<{count:number}>();
+    expect(audit!.count).toBeGreaterThanOrEqual(4);
+  });
+
+  it("rejects malformed author content and slug conflicts", async () => {
+    const author = await register("author-validation@example.test");
+    await grantAuthor(author);
+    const invalid = await request("/api/author/lore", "POST", {slug:"Bad slug!",entry_type:"article",title:"Nope",body_markdown:""}, author);
+    expect(invalid.response.status).toBe(400);
+    await request("/api/author/lore", "POST", {slug:"same-slug",entry_type:"article",title:"One",body_markdown:"body"}, author);
+    const conflict = await request("/api/author/lore", "POST", {slug:"same-slug",entry_type:"article",title:"Two",body_markdown:"body"}, author);
+    expect(conflict.response.status).toBe(409);
+  });
+});
