@@ -14,7 +14,7 @@
 - Treat every response as untrusted input; validate it in the client. Never put passwords, API keys, or master secrets in URLs or client code.
 - Browser registration/login support an opt-in cookie mode via `X-Diada-Session: cookie`: session token is stored in a Secure, HttpOnly, SameSite=None cookie scoped to `/api`; JS never receives the raw token. Browser requests use credentialed CORS and the custom header. Cookie-authenticated state-changing requests require the exact configured `APP_ORIGIN` and cookie-mode header as a CSRF guard. Bearer sessions remain supported for Android/native clients, which must use platform secure storage.
 - Cookie mode requires `APP_ORIGIN` to match the exact website origin and HTTPS for the Secure cookie. Configure CORS and the site API base together before deployment; do not enable broad wildcard origins.
-- API is not deployed or production-ready. Email verification/recovery, thorough security review, automated behavior tests, and author routes remain outstanding.
+- API is not deployed or production-ready. Email verification/recovery, full security review, browser end-to-end testing, and production hardening remain outstanding. Core reader and author routes have automated behavior tests.
 
 ## Common response conventions
 
@@ -140,6 +140,16 @@ All reader routes are implemented in code but not deployed. Every account route 
 
 ## Author content routes (implemented in code; not deployed)
 
+All routes require an active session and server-assigned `author` or `master` role. Reader accounts receive 403.
+
+### `GET /api/author/lore?q={search}&status={canon_status}&visibility={visibility}&limit={1..100}`
+
+Returns author-visible entries including private drafts; filters are optional and safe-listed. Default limit is 50, maximum 100.
+
+### `GET /api/author/lore/{id}`
+
+Returns one full entry including private body content and editorial metadata. Access is role-gated.
+
 All routes require a valid bearer session and a server-assigned `author` or `master` role. Reader accounts receive `403 forbidden`; signup cannot assign editorial roles. Every mutation records an audit event and snapshots the previous content into `entry_versions`.
 
 ### `POST /api/author/lore`
@@ -194,3 +204,8 @@ The current test suite checks reader denial, draft invisibility, edit/version cr
 - Cookie-backed non-read requests are rejected unless Origin equals `APP_ORIGIN` and the cookie-mode header is present. This is an Origin-based CSRF check, not a substitute for complete security review.
 - Logout revokes the DB session and clears the cookie. Bearer mode remains available for non-browser clients.
 - This is implemented and test-covered on the feature branch only; it is not deployed or production-approved.
+
+
+## Author browser adapter
+
+`client/author-api.js` wraps author list/read/create/update/publish/unpublish/version/restore routes. It supports browser cookie mode or Bearer sessions, sends credentialed requests, URL-encodes IDs, and preserves API error status/code. It does not assign roles or bypass server checks. Adapter behavior is tested in `client/tests/author-api.test.cjs`; a complete author UI has not yet been added.
