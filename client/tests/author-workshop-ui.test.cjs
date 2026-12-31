@@ -43,3 +43,10 @@ test("entry editor uses text inputs and textarea rather than injecting returned 
   assert.match(html, /button\.textContent=\(item\.title\|\|item\.slug\)/);
   assert.match(html, /authorList\.replaceChildren\(ul\)/);
 });
+
+test("draft preview uses textContent and never injects Markdown as HTML", () => {
+  assert.match(html, /id="authorPreview"/);
+  assert.match(html, /id="authorPreviewPane"[^>]*class="author-preview hidden"/);
+  assert.match(html, /pane\.textContent=.*authorBody/);
+  assert.doesNotMatch(html, /authorPreviewPane\.innerHTML/);
+});
