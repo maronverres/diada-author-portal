@@ -11,6 +11,14 @@ const mf = new Miniflare({
 });
 let DB: D1Database;
 
+async function executeSqlStatements(sql: string) {
+  // D1 exec's script parser can mishandle migration text in this Miniflare setup.
+  // Run each semicolon-delimited statement separately through the prepared-statement API.
+  for (const statement of sql.split(";").map((part) => part.trim()).filter(Boolean)) {
+    await DB.prepare(statement).run();
+  }
+}
+
 async function request(path: string, method = "GET", body?: unknown, token?: string) {
   const headers = new Headers({ "content-type": "application/json" });
   if (token) headers.set("authorization", `Bearer ${token}`);
@@ -41,15 +49,13 @@ beforeAll(async () => {
   DB = await mf.getD1Database("DB");
   const schema = await readFile(new URL("../schema/0001_initial.sql", import.meta.url), "utf8");
   const authLimits = await readFile(new URL("../schema/0002_auth_rate_limits.sql", import.meta.url), "utf8");
-  // Cloudflare D1 does not accept PRAGMA through D1Database.exec().
-  // Foreign-key enforcement is provided by D1; omit this SQLite-only setup directive in the test harness.
   const d1Schema = schema.replace(/^PRAGMA foreign_keys = ON;\s*/m, "");
-  await DB.exec(d1Schema);
-  await DB.exec(authLimits);
+  await executeSqlStatements(d1Schema);
+  await executeSqlStatements(authLimits);
 });
 
 beforeEach(async () => {
-  await DB.exec("DELETE FROM sessions; DELETE FROM favorites; DELETE FROM reading_progress; DELETE FROM reading_history; DELETE FROM user_preferences; DELETE FROM user_credentials; DELETE FROM user_roles; DELETE FROM users; DELETE FROM lore_entries; DELETE FROM auth_rate_limits;");
+  await executeSqlStatements("DELETE FROM sessions; DELETE FROM favorites; DELETE FROM reading_progress; DELETE FROM reading_history; DELETE FROM user_preferences; DELETE FROM user_credentials; DELETE FROM user_roles; DELETE FROM users; DELETE FROM lore_entries; DELETE FROM auth_rate_limits;");
 });
 
 afterAll(async () => {
