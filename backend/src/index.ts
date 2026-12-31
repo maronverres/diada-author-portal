@@ -206,7 +206,7 @@ export default {
           }
           const mediaId=id("med");
           const storageKey="media/"+mediaId+"."+format.ext;
-          const filename=(request.headers.get("X-Media-Filename")||"image."+format.ext).replace(/[\\/\\r\\n\\0]/g,"_").slice(0,150)||"image."+format.ext;
+          const filename=(request.headers.get("X-Media-Filename")||"image."+format.ext).replace(/[\/\\r\\n\\0]/g,"_").slice(0,150)||"image."+format.ext;
           const mediaType=(url.searchParams.get("media_type")||"image").trim();
           if (!["image","map","diagram"].includes(mediaType)) return json({error:"invalid_media_type"},400,cors);
           await env.MEDIA.put(storageKey,bytes,{httpMetadata:{contentType:mime,cacheControl:"private, no-store"}});
@@ -222,7 +222,7 @@ export default {
           return json({ok:true,item:{id:mediaId,entry_id:entryId,media_type:mediaType,filename,mime_type:mime,size_bytes:bytes.length,alt_text:null,caption:null}},201,cors);
         }
 
-        const mediaDeleteMatch=url.pathname.match(/^\\/api\\/author\\/media\\/([a-zA-Z0-9_-]+)$/);
+        const mediaDeleteMatch=url.pathname.match(/^\/api\/author\/media\/([a-zA-Z0-9_-]+)$/);
         if (mediaDeleteMatch && request.method === "DELETE") {
           if (!env.MEDIA) return json({error:"media_storage_unavailable"},503,cors);
           const asset=await env.DB.prepare("SELECT id,storage_key,entry_id FROM media_assets WHERE id=?").bind(mediaDeleteMatch[1]).first<{id:string;storage_key:string;entry_id:string|null}>();
@@ -491,7 +491,7 @@ export default {
         return json({ error: "not_found" }, 404, cors);
       }
 
-      const mediaReadMatch=url.pathname.match(/^\\/api\\/media\\/([a-zA-Z0-9_-]+)$/);
+      const mediaReadMatch=url.pathname.match(/^\/api\/media\/([a-zA-Z0-9_-]+)$/);
       if (mediaReadMatch && request.method === "GET") {
         if (!env.MEDIA) return json({error:"media_storage_unavailable"},503,cors);
         const asset=await env.DB.prepare("SELECT m.id,m.storage_key,m.mime_type,m.filename,m.entry_id,l.visibility,l.canon_status,l.deleted_at FROM media_assets m LEFT JOIN lore_entries l ON l.id=m.entry_id WHERE m.id=? LIMIT 1")
