@@ -111,6 +111,16 @@ describe("Diada reader API", () => {
     expect(data.user.roles).toEqual(["reader"]);
   });
 
+  it("rejects malformed public lore pagination limits instead of returning a server error", async () => {
+    for (const limit of ["abc", "1.5", "0", "-2"]) {
+      const result = await request("/api/lore?limit=" + encodeURIComponent(limit));
+      expect(result.response.status).toBe(400);
+      expect(result.data.error).toBe("invalid_limit");
+    }
+    const capped = await request("/api/lore?limit=500");
+    expect(capped.response.status).toBe(200);
+  });
+
   it("does not expose private, draft, or deleted lore to public endpoints", async () => {
     await seedLore("public-entry");
     await seedLore("private-entry", "private", "canon");
