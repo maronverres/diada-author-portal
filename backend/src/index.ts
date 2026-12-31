@@ -458,6 +458,9 @@ export default {
         if (url.pathname === "/api/account/preferences" && request.method === "PATCH") {
           let body: { theme?: string; font_size?: number; reading_comfort?: string };
           try { body = await request.json() as typeof body; } catch { return json({ error: "invalid_json" }, 400, cors); }
+          const allowed = ["theme", "font_size", "reading_comfort"];
+          if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(key => !allowed.includes(key)))
+            return json({ error: "invalid_preference_fields" }, 400, cors);
           if (body.theme !== undefined && !["dark", "light", "system"].includes(body.theme))
             return json({ error: "invalid_theme" }, 400, cors);
           if (body.font_size !== undefined && (!Number.isInteger(body.font_size) || body.font_size < 75 || body.font_size > 200))
