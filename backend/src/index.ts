@@ -200,9 +200,12 @@ export default {
         if (relationsMatch && request.method === "GET") {
           const entry = await env.DB.prepare("SELECT id FROM lore_entries WHERE id=? AND deleted_at IS NULL").bind(relationsMatch[1]).first();
           if (!entry) return json({error:"not_found"},404,cors);
-          const result = await env.DB.prepare("SELECT r.id,r.from_entry_id,r.to_entry_id,r.relation_type,r.description,r.created_at,'outgoing' AS direction,l.id AS linked_entry_id,l.slug AS linked_slug,l.entry_type AS linked_type,l.title AS linked_title,l.canon_status AS linked_status,l.visibility AS linked_visibility FROM entry_relations r JOIN lore_entries l ON l.id=r.to_entry_id WHERE r.from_entry_id=? AND l.deleted_at IS NULL UNION ALL SELECT r.id,r.from_entry_id,r.to_entry_id,r.relation_type,r.description,r.created_at,'incoming' AS direction,l.id AS linked_entry_id,l.slug AS linked_slug,l.entry_type AS linked_type,l.title AS linked_title,l.canon_status AS linked_status,l.visibility AS linked_visibility FROM entry_relations r JOIN lore_entries l ON l.id=r.from_entry_id WHERE r.to_entry_id=? AND l.deleted_at IS NULL ORDER BY created_at DESC")
-            .bind(relationsMatch[1],relationsMatch[1]).all();
-          return json({items:result.results,count:result.results.length},200,cors);
+          const outgoing = await env.DB.prepare("SELECT r.id,r.from_entry_id,r.to_entry_id,r.relation_type,r.description,r.created_at,'outgoing' AS direction,l.id AS linked_entry_id,l.slug AS linked_slug,l.entry_type AS linked_type,l.title AS linked_title,l.canon_status AS linked_status,l.visibility AS linked_visibility FROM entry_relations r JOIN lore_entries l ON l.id=r.to_entry_id WHERE r.from_entry_id=? AND l.deleted_at IS NULL")
+            .bind(relationsMatch[1]).all();
+          const incoming = await env.DB.prepare("SELECT r.id,r.from_entry_id,r.to_entry_id,r.relation_type,r.description,r.created_at,'incoming' AS direction,l.id AS linked_entry_id,l.slug AS linked_slug,l.entry_type AS linked_type,l.title AS linked_title,l.canon_status AS linked_status,l.visibility AS linked_visibility FROM entry_relations r JOIN lore_entries l ON l.id=r.from_entry_id WHERE r.to_entry_id=? AND l.deleted_at IS NULL")
+            .bind(relationsMatch[1]).all();
+          const items = [...outgoing.results,...incoming.results].sort((a:any,b:any)=>String(b.created_at).localeCompare(String(a.created_at)));
+          return json({items,count:items.length},200,cors);
         }
 
         if (relationsMatch && request.method === "POST") {
