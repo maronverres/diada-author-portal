@@ -565,7 +565,9 @@ describe("Media visibility revocation", () => {
     expect(upload.status).toBe(201);
     const mediaId=(await upload.json() as any).item.id;
     expect((await request("/api/author/lore/"+entryId+"/publish","POST",{},author)).response.status).toBe(200);
-    const publicMedia=await worker.fetch(new Request("https://diada.test/api/media/"+mediaId),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});\n    expect(publicMedia.status).toBe(200);\n    expect(publicMedia.headers.get("cache-control")).toBe("public, max-age=300");
+    const publicMedia=await worker.fetch(new Request("https://diada.test/api/media/"+mediaId),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(publicMedia.status).toBe(200);
+    expect(publicMedia.headers.get("cache-control")).toBe("public, max-age=300");
     expect((await request("/api/author/lore/"+entryId+"/unpublish","POST",{},author)).response.status).toBe(200);
     expect((await worker.fetch(new Request("https://diada.test/api/media/"+mediaId),{DB,MEDIA,APP_ORIGIN:"https://diada.test"})).status).toBe(404);
     expect((await worker.fetch(new Request("https://diada.test/api/media/"+mediaId,{headers:{authorization:"Bearer "+author}}),{DB,MEDIA,APP_ORIGIN:"https://diada.test"})).status).toBe(200);
