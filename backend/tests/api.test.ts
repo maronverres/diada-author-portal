@@ -302,6 +302,19 @@ describe("Diada author API", () => {
     expect(conflict.response.status).toBe(409);
   });
 });
+  
+  it("returns a client error for malformed JSON on registration and login", async () => {
+    for (const path of ["/api/auth/register", "/api/auth/login"]) {
+      const response = await worker.fetch(new Request("https://diada.test" + path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{malformed",
+      }), { DB, APP_ORIGIN: "https://diada.test" });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: "invalid_json" });
+    }
+  });
+
 
 
 describe("browser cookie sessions", () => {
