@@ -19,7 +19,7 @@ test("author workshop controls exist and are grouped inside the account dashboar
 });
 
 test("author workshop is revealed only from server-provided author/master roles", () => {
-  assert.match(html, /accountUser\.roles&&accountUser\.roles\.indexOf\('author'\)>=0/);
+  assert.match(html, /accountUser\.roles&&\(accountUser\.roles\.indexOf\('author'\)>=0\|\|accountUser\.roles\.indexOf\('master'\)>=0\)/);
   assert.match(html, /accountUser\.roles\.indexOf\('master'\)>=0/);
   assert.match(html, /DiadaAccountApi\.auth\.me\(apiBase,'cookie'\)/);
   assert.doesNotMatch(html, /roles\s*[:=]\s*\[['"]author['"]/);
@@ -58,7 +58,7 @@ test("relation editor loads and creates/removes relations through the author ada
   assert.match(html, /DiadaAuthorApi\.addRelation\(apiBase,accountToken,id/);
   assert.match(html, /DiadaAuthorApi\.deleteRelation\(apiBase,accountToken,item\.id\)/);
   assert.match(html, /item\.direction==='incoming'\?'Входящая · от ':'Исходящая · к '/);
-  assert.match(html, /item\.linked_title\+' \['\+item\.relation_type\]/);
+  assert.match(html, /item\.linked_title\+' \['\+item\.relation_type\+'\]'/);
   assert.match(html, /item\.linked_entry_id/);
 });
 
