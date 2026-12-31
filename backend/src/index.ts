@@ -502,9 +502,15 @@ export default {
         }
         if (url.pathname === "/api/account/preferences" && request.method === "PATCH") {
           let body: { theme?: string; font_size?: number; reading_comfort?: string };
-          try { body = await request.json() as typeof body; } catch { return json({ error: "invalid_json" }, 400, cors); }
+          const rawBody = await readLimitedBody(request, 16 * 1024);
+          if (rawBody === null) return json({ error: "request_too_large" }, 413, cors);
+          try { body = JSON.parse(new TextDecoder().decode(rawBody)) as typeof body; } catch { return json({ error: "invalid_json" }, 400, cors); }
           const allowed = ["theme", "font_size", "reading_comfort"];
-          if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(key => !allowed.includes(key)))
+          if (!body || typeof body !== "object" || Array.isArray(body) ||
+              Object.keys(body).some(key => !allowed.includes(key)) ||
+              (body.theme !== undefined && typeof body.theme !== "string") ||
+              (body.font_size !== undefined && typeof body.font_size !== "number") ||
+              (body.reading_comfort !== undefined && typeof body.reading_comfort !== "string"))
             return json({ error: "invalid_preference_fields" }, 400, cors);
           if (body.theme !== undefined && !["dark", "light", "system"].includes(body.theme))
             return json({ error: "invalid_theme" }, 400, cors);
@@ -535,7 +541,12 @@ export default {
           const entry = await env.DB.prepare("SELECT id FROM lore_entries WHERE id=? AND visibility='public' AND canon_status='canon' AND deleted_at IS NULL").bind(entryId).first();
           if (!entry) return json({ error: "not_found" }, 404, cors);
           let body: { progress?: number; last_position?: string | null; completed?: boolean };
-          try { body = await request.json() as typeof body; } catch { return json({ error: "invalid_json" }, 400, cors); }
+          const rawBody = await readLimitedBody(request, 16 * 1024);
+          if (rawBody === null) return json({ error: "request_too_large" }, 413, cors);
+          try { body = JSON.parse(new TextDecoder().decode(rawBody)) as typeof body; } catch { return json({ error: "invalid_json" }, 400, cors); }
+          if (!body || typeof body !== "object" || Array.isArray(body) ||
+              Object.keys(body).some(key => !["progress", "last_position", "completed"].includes(key)))
+            return json({ error: "invalid_progress_fields" }, 400, cors);
           if (typeof body.progress !== "number" || !Number.isFinite(body.progress) || body.progress < 0 || body.progress > 1)
             return json({ error: "invalid_progress", message: "progress must be a number from 0 to 1." }, 400, cors);
           if (body.last_position !== undefined && body.last_position !== null && (typeof body.last_position !== "string" || body.last_position.length > 500))
