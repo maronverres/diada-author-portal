@@ -552,7 +552,7 @@ export default {
         }
         const object=await env.MEDIA.get(asset.storage_key);
         if (!object) return json({error:"media_object_missing"},404,cors);
-        const headers=new Headers({"content-type":asset.mime_type,"x-content-type-options":"nosniff","content-disposition":"inline; filename=diada-media."+({ "image/png":"png","image/jpeg":"jpg","image/webp":"webp"}[asset.mime_type]||"bin"),"cache-control":isPublic?"public, max-age=3600":"private, no-store"});
+        const headers=new Headers({"content-type":asset.mime_type,"x-content-type-options":"nosniff","content-disposition":"inline; filename=diada-media."+({ "image/png":"png","image/jpeg":"jpg","image/webp":"webp"}[asset.mime_type]||"bin"),"cache-control":isPublic?"public, max-age=300":"private, no-store"});
         return new Response(object.body,{status:200,headers});
       }
 
