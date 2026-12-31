@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       api_base:
-        description: HTTPS URL of the isolated staging Worker (not production)
+        description: HTTPS URL of the isolated staging Worker
         required: true
         type: string
       site_origin:
-        description: Exact HTTPS origin of the staging website
+        description: Exact HTTPS origin of the Diada Pages preview site
         required: true
         type: string
 
@@ -32,7 +32,7 @@ jobs:
           DIADA_STAGING_API_BASE: ${{ inputs.api_base }}
           DIADA_STAGING_ORIGIN: ${{ inputs.site_origin }}
         run: |
-          node -e "const a=new URL(process.env.DIADA_STAGING_API_BASE);const s=new URL(process.env.DIADA_STAGING_ORIGIN);if(a.protocol!=='https:'||s.protocol!=='https:')throw Error('Both staging URLs must use HTTPS');if(!a.hostname.includes('staging'))throw Error('API hostname must explicitly contain staging');if(!s.hostname.includes('staging'))throw Error('Site origin hostname must explicitly contain staging');"
+          node -e "const a=new URL(process.env.DIADA_STAGING_API_BASE);const s=new URL(process.env.DIADA_STAGING_ORIGIN);if(a.protocol!=='https:'||s.protocol!=='https:')throw Error('Both staging URLs must use HTTPS');if(!a.hostname.includes('staging'))throw Error('API hostname must explicitly contain staging');if(s.hostname!=='feature-backend-foundation.diada-author-portal.pages.dev'&&!s.hostname.includes('staging'))throw Error('Site origin must be the Diada feature preview or an explicit staging host');"
       - name: Run read-only staging smoke checks
         env:
           DIADA_STAGING_API_BASE: ${{ inputs.api_base }}
