@@ -450,6 +450,26 @@ describe("Author media API", () => {
     expect(objects.objects).toHaveLength(0);
   });
 
+  it("rejects content-type and file-signature mismatches without persisting media", async () => {
+    const author=await register("media-mismatch-author@example.test");
+    await grantAuthor(author);
+    const fakePng=Uint8Array.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x01]);
+    const mismatch=await worker.fetch(new Request("https://diada.test/api/author/media",{
+      method:"POST",headers:{authorization:"Bearer "+author,"content-type":"image/jpeg"},body:fakePng,
+    }),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(mismatch.status).toBe(400);
+    expect((await mismatch.json() as any).error).toBe("media_signature_mismatch");
+    const unsupported=await worker.fetch(new Request("https://diada.test/api/author/media",{
+      method:"POST",headers:{authorization:"Bearer "+author,"content-type":"application/octet-stream"},body:fakePng,
+    }),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(unsupported.status).toBe(415);
+    const metadata=await DB.prepare("SELECT COUNT(*) AS count FROM media_assets").first<{count:number}>();
+    const audit=await DB.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE action='media.upload'").first<{count:number}>();
+    expect(metadata!.count).toBe(0);
+    expect(audit!.count).toBe(0);
+    expect((await MEDIA.list()).objects).toHaveLength(0);
+  });
+
   it("writes upload metadata and audit together in the successful path", async () => {
     const author=await register("media-audit-author@example.test");
     await grantAuthor(author);
