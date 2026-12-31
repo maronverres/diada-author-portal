@@ -59,3 +59,10 @@ test("relation editor loads and creates/removes relations through the author ada
   assert.match(html, /DiadaAuthorApi\.deleteRelation\(apiBase,accountToken,item\.id\)/);
   assert.match(html, /label\.textContent=item\.target_title/);
 });
+
+test("relation target selector is populated from author entries without manual ID entry", () => {
+  assert.match(html, /<select id="authorRelationTarget">/);
+  assert.match(html, /relationSelect\.replaceChildren\(new Option/);
+  assert.match(html, /items\.forEach\(item=>\{const option=new Option/);
+  assert.doesNotMatch(html, /<input id="authorRelationTarget"/);
+});
