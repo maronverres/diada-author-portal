@@ -127,7 +127,8 @@ export default {
 
       if (url.pathname === "/api/auth/register" && request.method === "POST") {
         if (await rateLimited(request,env)) return json({error:"too_many_attempts"},429,cors);
-        const body = await request.json() as {email?:string;password?:string;display_name?:string};
+        let body: {email?:string;password?:string;display_name?:string};
+        try { body = await request.json() as typeof body; } catch { return json({error:"invalid_json"},400,cors); }
         const email = String(body.email || "").trim().toLowerCase();
         const password = String(body.password || "");
         const displayName = String(body.display_name || "").trim().slice(0,80) || null;
@@ -150,7 +151,8 @@ export default {
 
       if (url.pathname === "/api/auth/login" && request.method === "POST") {
         if (await rateLimited(request,env)) return json({error:"too_many_attempts"},429,cors);
-        const body = await request.json() as {email?:string;password?:string};
+        let body: {email?:string;password?:string};
+        try { body = await request.json() as typeof body; } catch { return json({error:"invalid_json"},400,cors); }
         const email = String(body.email || "").trim().toLowerCase();
         const password = String(body.password || "");
         const row = await env.DB.prepare("SELECT u.id,u.email,u.display_name,u.account_status,c.password_hash FROM users u JOIN user_credentials c ON c.user_id=u.id WHERE u.email=? LIMIT 1")
