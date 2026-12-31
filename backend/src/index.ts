@@ -20,6 +20,34 @@ const addMinutes = (mins: number) => new Date(Date.now() + mins * 60_000).toISOS
 const addDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
 const id = (prefix: string) => prefix + "_" + crypto.randomUUID().replace(/-/g,"");
 
+async function readLimitedBody(request: Request, maxBytes: number): Promise<Uint8Array | null> {
+  if (!request.body) return new Uint8Array();
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
 async function passwordHash(password: string): Promise<string> {
   const iterations = 120_000;
   const salt = randomBytes(16);
@@ -196,8 +224,9 @@ export default {
           if (!format) return json({error:"unsupported_media_type"},415,cors);
           const declared=Number(request.headers.get("Content-Length")||0);
           if (declared>5*1024*1024) return json({error:"media_too_large"},413,cors);
-          const bytes=new Uint8Array(await request.arrayBuffer());
-          if (!bytes.length || bytes.length>5*1024*1024) return json({error:bytes.length?"media_too_large":"empty_media"},bytes.length?413:400,cors);
+          const bytes=await readLimitedBody(request,5*1024*1024);
+          if (bytes===null) return json({error:"media_too_large"},413,cors);
+          if (!bytes.length) return json({error:"empty_media"},400,cors);
           if (!format.signature(bytes)) return json({error:"media_signature_mismatch"},400,cors);
           const entryId=(url.searchParams.get("entry_id")||"").trim()||null;
           if (entryId) {
