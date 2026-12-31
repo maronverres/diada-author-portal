@@ -33,8 +33,10 @@ jobs:
         run: npm install
       - name: TypeScript check
         run: npx tsc --noEmit
-      - name: Check browser API adapter syntax
+      - name: Check browser public API adapter syntax
         run: node --check ../client/api.js
+      - name: Check reader account API adapter syntax
+        run: node --check ../client/account-api.js
       - name: Check inline website script syntax
         run: node -e "const fs=require('fs');const html=fs.readFileSync('../index.html','utf8');const scripts=[...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)];if(!scripts.length)throw Error('Inline script not found');fs.writeFileSync('/tmp/diada-inline.js',scripts.at(-1)[1]);" && node --check /tmp/diada-inline.js
       - name: Behavioral API tests
