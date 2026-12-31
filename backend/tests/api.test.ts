@@ -485,6 +485,31 @@ describe("Author media API", () => {
     expect(audit?.action).toBe("media.upload");
     expect((await MEDIA.get(metadata!.storage_key))?.size).toBe(png.length);
   });
+
+  it("preserves media metadata and blob when the delete audit transaction fails", async () => {
+    const author=await register("media-delete-failure@example.test");
+    await grantAuthor(author);
+    const png=Uint8Array.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x01]);
+    const upload=await worker.fetch(new Request("https://diada.test/api/author/media",{
+      method:"POST",headers:{authorization:"Bearer "+author,"content-type":"image/png"},body:png,
+    }),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(upload.status).toBe(201);
+    const mediaId=(await upload.json() as any).item.id;
+    const metadata=await DB.prepare("SELECT storage_key FROM media_assets WHERE id=?").bind(mediaId).first<{storage_key:string}>();
+    expect(metadata).toBeTruthy();
+
+    await DB.prepare("CREATE TRIGGER reject_media_delete_audit BEFORE INSERT ON audit_log WHEN NEW.action='media.delete' BEGIN SELECT RAISE(ABORT, 'simulated audit failure'); END").run();
+    try {
+      const deletion=await request("/api/author/media/"+mediaId,"DELETE",undefined,author);
+      expect(deletion.response.status).toBe(500);
+      expect(deletion.data.error).toBe("media_metadata_delete_failed");
+      expect(await DB.prepare("SELECT id FROM media_assets WHERE id=?").bind(mediaId).first()).toBeTruthy();
+      expect((await MEDIA.get(metadata!.storage_key))?.size).toBe(png.length);
+    } finally {
+      await DB.prepare("DROP TRIGGER IF EXISTS reject_media_delete_audit").run();
+    }
+  });
+
 });
 
 
