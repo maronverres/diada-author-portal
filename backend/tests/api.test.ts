@@ -55,7 +55,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await executeSqlStatements("DELETE FROM audit_log; DELETE FROM entry_versions; DELETE FROM sessions; DELETE FROM favorites; DELETE FROM reading_progress; DELETE FROM reading_history; DELETE FROM user_preferences; DELETE FROM user_credentials; DELETE FROM user_roles; DELETE FROM users; DELETE FROM lore_entries; DELETE FROM auth_rate_limits;");
+  await executeSqlStatements("DELETE FROM audit_log; DELETE FROM entry_versions; DELETE FROM sessions; DELETE FROM favorites; DELETE FROM reading_progress; DELETE FROM reading_history; DELETE FROM user_preferences; DELETE FROM user_credentials; DELETE FROM user_roles; DELETE FROM lore_entries; DELETE FROM users; DELETE FROM auth_rate_limits;");
 });
 
 afterAll(async () => {
