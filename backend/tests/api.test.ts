@@ -63,6 +63,33 @@ afterAll(async () => {
   await mf.dispose();
 });
 
+describe("CORS origin policy", () => {
+  it("allows credentials only for the exact configured site origin", async () => {
+    const allowed = await worker.fetch(new Request("https://diada.test/api/health", {
+      headers: { origin: "https://diada.test" },
+    }), { DB, APP_ORIGIN: "https://diada.test" });
+    expect(allowed.headers.get("access-control-allow-origin")).toBe("https://diada.test");
+    expect(allowed.headers.get("access-control-allow-credentials")).toBe("true");
+    expect(allowed.headers.get("vary")).toBe("Origin");
+
+    const rejected = await worker.fetch(new Request("https://diada.test/api/health", {
+      headers: { origin: "https://attacker.example" },
+    }), { DB, APP_ORIGIN: "https://diada.test" });
+    expect(rejected.headers.get("access-control-allow-origin")).toBeNull();
+    expect(rejected.headers.get("access-control-allow-credentials")).toBeNull();
+  });
+
+  it("does not grant a wildcard origin on preflight", async () => {
+    const response = await worker.fetch(new Request("https://diada.test/api/auth/login", {
+      method: "OPTIONS",
+      headers: { origin: "https://attacker.example", "access-control-request-method": "POST" },
+    }), { DB, APP_ORIGIN: "https://diada.test" });
+    expect(response.status).toBe(204);
+    expect(response.headers.get("access-control-allow-origin")).toBeNull();
+    expect(response.headers.get("access-control-allow-credentials")).toBeNull();
+  });
+});
+
 describe("Diada reader API", () => {
   it("requires authentication for account endpoints", async () => {
     for (const path of ["/api/account/preferences", "/api/account/favorites", "/api/account/history", "/api/account/reading-progress"]) {
