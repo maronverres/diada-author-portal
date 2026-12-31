@@ -7,6 +7,8 @@ compatibility_date = "2026-12-30"
 # Apply migrations with: npx wrangler d1 migrations apply diada-db --remote
 # Deploy only after authentication and access controls are implemented and tested.
 
+[previews]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "diada-db"
