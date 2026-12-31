@@ -344,6 +344,21 @@ describe("Diada author API", () => {
   });
 });
   
+  it("rejects unknown and non-string authentication payload fields", async () => {
+    const registration = await worker.fetch(new Request("https://diada.test/api/auth/register", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "strict-fields@example.test", password: "A-secure-test-password-123", role: "author" }),
+    }), { DB, APP_ORIGIN: "https://diada.test" });
+    expect(registration.status).toBe(400);
+    expect(await registration.json()).toMatchObject({ error: "invalid_registration_fields" });
+    const invalidType = await worker.fetch(new Request("https://diada.test/api/auth/login", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: {}, password: "secret" }),
+    }), { DB, APP_ORIGIN: "https://diada.test" });
+    expect(invalidType.status).toBe(400);
+    expect(await invalidType.json()).toMatchObject({ error: "invalid_login_fields" });
+  });
+
   it("rejects oversized registration and login bodies before parsing", async () => {
     for (const path of ["/api/auth/register", "/api/auth/login"]) {
       const response = await worker.fetch(new Request("https://diada.test" + path, {
