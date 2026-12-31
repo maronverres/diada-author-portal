@@ -37,16 +37,18 @@ jobs:
         run: node --check ../client/api.js
       - name: Check reader account API adapter syntax
         run: node --check ../client/account-api.js
+      - name: Check author API adapter syntax
+        run: node --check ../client/author-api.js
       - name: Check inline website script syntax
         run: node -e "const fs=require('fs');const html=fs.readFileSync('../index.html','utf8');const scripts=[...html.matchAll(/<script>([\\s\\S]*?)<\\/script>/g)];if(!scripts.length)throw Error('Inline script not found');fs.writeFileSync('/tmp/diada-inline.js',scripts.at(-1)[1]);" && node --check /tmp/diada-inline.js
       - name: Client adapter behavioral tests
-        run: node --test ../client/tests/account-api.test.cjs
+        run: node --test ../client/tests/account-api.test.cjs ../client/tests/author-api.test.cjs
       - name: Behavioral API tests
         run: npm test
       - name: Worker build dry run
         run: npx wrangler deploy --dry-run --outdir .worker-build
       - name: Check staging smoke script syntax
-        run: node --check backend/scripts/staging-smoke.mjs
+        run: node --check scripts/staging-smoke.mjs
       - name: Validate isolated staging config
         run: |
           node -e "const fs=require('fs');const s=fs.readFileSync('wrangler.staging.toml','utf8');if(!s.includes('name = \\"diada-api-staging\\"'))throw Error('Staging Worker name missing');if(!s.includes('database_name = \\"diada-db-staging\\"'))throw Error('Staging D1 name missing');if(s.includes('dadd64b8-0555-4990-a147-325717777637'))throw Error('Production D1 ID in staging config');if(!s.includes('00000000-0000-0000-0000-000000000000'))throw Error('Staging placeholder missing');"
