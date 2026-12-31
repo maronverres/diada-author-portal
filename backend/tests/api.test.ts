@@ -1105,3 +1105,35 @@ describe("Expired cookie session enforcement", () => {
     expect(unchanged).toEqual({theme:"dark"});
   });
 });
+
+
+describe("Session cookie scope and attributes", () => {
+  it("limits the session cookie to API paths and prevents JavaScript access", async () => {
+    const origin="https://diada.test";
+    const registration=await worker.fetch(new Request(origin+"/api/auth/register",{
+      method:"POST",
+      headers:{"content-type":"application/json","origin":origin,"x-diada-session":"cookie"},
+      body:JSON.stringify({email:"cookie-scope@example.test",password:"A-secure-test-password-123"}),
+    }),{DB,MEDIA,APP_ORIGIN:origin});
+    expect(registration.status).toBe(200);
+    const cookie=registration.headers.get("set-cookie")||"";
+    expect(cookie).toContain("Path=/api");
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("Secure");
+    expect(cookie).toContain("SameSite=None");
+    expect(cookie).toContain("Max-Age=2592000");
+    expect(cookie).not.toContain("Domain=");
+  });
+
+  it("does not issue a cookie session unless the explicit cookie mode is requested", async () => {
+    const origin="https://diada.test";
+    const registration=await worker.fetch(new Request(origin+"/api/auth/register",{
+      method:"POST",
+      headers:{"content-type":"application/json","origin":origin},
+      body:JSON.stringify({email:"bearer-only-cookie@example.test",password:"A-secure-test-password-123"}),
+    }),{DB,MEDIA,APP_ORIGIN:origin});
+    expect(registration.status).toBe(200);
+    expect(registration.headers.get("set-cookie")).toBeNull();
+    expect((await registration.json()).access_token).toBeTruthy();
+  });
+});
