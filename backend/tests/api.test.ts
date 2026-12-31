@@ -143,4 +143,64 @@ describe("Diada reader API", () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: "invalid_json" });
   });
+
+  it("normalizes email and rejects duplicate reader accounts", async () => {
+    await register("CaseUser@example.test");
+    const duplicate = await request("/api/auth/register", "POST", {
+      email: "caseuser@EXAMPLE.test", password: "A-secure-test-password-123",
+    });
+    expect(duplicate.response.status).toBe(409);
+    expect(duplicate.data.error).toBe("account_exists");
+  });
+
+  it("allows login with valid credentials and rejects invalid credentials uniformly", async () => {
+    await register("login@example.test");
+    const success = await request("/api/auth/login", "POST", {
+      email: "LOGIN@example.test", password: "A-secure-test-password-123",
+    });
+    expect(success.response.status).toBe(200);
+    expect(success.data.access_token).toBeTruthy();
+    const wrongPassword = await request("/api/auth/login", "POST", {
+      email: "login@example.test", password: "wrong-password",
+    });
+    const unknownEmail = await request("/api/auth/login", "POST", {
+      email: "missing@example.test", password: "wrong-password",
+    });
+    expect(wrongPassword.response.status).toBe(401);
+    expect(unknownEmail.response.status).toBe(401);
+    expect(wrongPassword.data.error).toBe("invalid_credentials");
+    expect(unknownEmail.data.error).toBe("invalid_credentials");
+  });
+
+  it("revokes the current session on logout", async () => {
+    const token = await register("logout@example.test");
+    expect((await request("/api/auth/me", "GET", undefined, token)).response.status).toBe(200);
+    expect((await request("/api/auth/logout", "POST", undefined, token)).response.status).toBe(200);
+    const afterLogout = await request("/api/auth/me", "GET", undefined, token);
+    expect(afterLogout.response.status).toBe(401);
+    expect(afterLogout.data.error).toBe("unauthorized");
+  });
+
+  it("rejects expired sessions and malformed bearer tokens", async () => {
+    const token = await register("expired@example.test");
+    const user = await DB.prepare("SELECT id FROM users WHERE email=?").bind("expired@example.test").first<{id:string}>();
+    await DB.prepare("UPDATE sessions SET expires_at=? WHERE user_id=?").bind("2000-01-01T00:00:00.000Z", user!.id).run();
+    expect((await request("/api/auth/me", "GET", undefined, token)).response.status).toBe(401);
+    const malformed = await worker.fetch(new Request("https://diada.test/api/auth/me", {
+      headers: { authorization: "Bearer not-a-valid-session-token" },
+    }), { DB, APP_ORIGIN: "https://diada.test" });
+    expect(malformed.status).toBe(401);
+  });
+
+  it("rate limits repeated authentication attempts", async () => {
+    let last = 0;
+    for (let i = 0; i < 12; i++) {
+      const result = await request("/api/auth/login", "POST", {
+        email: "unknown@example.test", password: "incorrect-password",
+      });
+      last = result.response.status;
+    }
+    expect(last).toBe(429);
+  });
+
 });
