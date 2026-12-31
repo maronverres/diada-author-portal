@@ -912,3 +912,26 @@ describe("Publish and unpublish audit atomicity", () => {
     }
   });
 });
+
+
+describe("Account suspension enforcement", () => {
+  it("invalidates existing sessions across reader and author endpoints when an account is suspended", async () => {
+    const token = await register("suspended-session@example.test");
+    const me = await request("/api/auth/me", "GET", undefined, token);
+    expect(me.response.status).toBe(200);
+
+    await DB.prepare("UPDATE users SET account_status='suspended' WHERE id=?").bind(me.data.user.id).run();
+
+    const current = await request("/api/auth/me", "GET", undefined, token);
+    expect(current.response.status).toBe(401);
+    expect(current.data.error).toBe("unauthorized");
+
+    const progress = await request("/api/account/reading-progress", "GET", undefined, token);
+    expect(progress.response.status).toBe(401);
+    expect(progress.data.error).toBe("unauthorized");
+
+    const authorList = await request("/api/author/lore", "GET", undefined, token);
+    expect(authorList.response.status).toBe(401);
+    expect(authorList.data.error).toBe("unauthorized");
+  });
+});
