@@ -119,6 +119,28 @@ describe("Diada reader API", () => {
     expect(await DB.prepare("SELECT COUNT(*) AS count FROM users").first<{count:number}>()).toMatchObject({count:0});
   });
 
+  it("rejects malformed and unexpected auth payloads without creating accounts or sessions", async () => {
+    const cases = [
+      ["/api/auth/register", "{", "invalid_json"],
+      ["/api/auth/register", "[]", "invalid_json"],
+      ["/api/auth/register", JSON.stringify({ email: "bad@example.test", password: "A-secure-test-password-123", role: "author" }), "invalid_registration_fields"],
+      ["/api/auth/login", "{", "invalid_json"],
+      ["/api/auth/login", "[]", "invalid_json"],
+      ["/api/auth/login", JSON.stringify({ email: "bad@example.test", password: "A-secure-test-password-123", role: "author" }), "invalid_login_fields"],
+    ] as const;
+    for (const [path, body, error] of cases) {
+      const response = await worker.fetch(new Request("https://diada.test" + path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+      }), { DB, APP_ORIGIN: "https://diada.test" });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error });
+    }
+    expect(await DB.prepare("SELECT COUNT(*) AS count FROM users").first<{count:number}>()).toMatchObject({count:0});
+    expect(await DB.prepare("SELECT COUNT(*) AS count FROM sessions").first<{count:number}>()).toMatchObject({count:0});
+  });
+
   it("registers reader-only accounts and returns a usable session", async () => {
     const token = await register("reader@example.test");
     const { response, data } = await request("/api/auth/me", "GET", undefined, token);
