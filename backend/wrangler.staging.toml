@@ -10,7 +10,7 @@ compatibility_date = "2026-12-30"
 [[d1_databases]]
 binding = "DB"
 database_name = "diada-db-staging"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "c1679a1f-0f0c-4a0f-bfc7-49ad841a4b4d"
 migrations_dir = "schema"
 
 # PRIVATE staging media bucket. Create this bucket separately before a staging deploy.
