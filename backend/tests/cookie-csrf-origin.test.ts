@@ -36,28 +36,34 @@ afterAll(async () => {
 });
 
 describe("Cookie CSRF origin enforcement", () => {
-  it("rejects foreign-origin cookie writes even when the cookie-mode marker is present", async () => {
+  it("rejects cookie writes with foreign or missing origin and missing cookie-mode marker", async () => {
     const registration = await worker.fetch(new Request(origin + "/api/auth/register", {
       method: "POST",
       headers: { "content-type": "application/json", origin, "x-diada-session": "cookie" },
-      body: JSON.stringify({ email: "foreign-origin@example.test", password: "A-secure-test-password-123" }),
+      body: JSON.stringify({ email: "csrf-check@example.test", password: "A-secure-test-password-123" }),
     }), { DB, APP_ORIGIN: origin });
     expect(registration.status).toBe(200);
     const token = (registration.headers.get("set-cookie") || "").match(/diada_session=([A-Za-z0-9_-]+)/)?.[1];
     expect(token).toBeTruthy();
 
-    const rejected = await worker.fetch(new Request(origin + "/api/account/preferences", {
-      method: "PATCH",
-      headers: {
-        "content-type": "application/json",
-        cookie: "diada_session=" + token,
-        origin: attacker,
-        "x-diada-session": "cookie",
-      },
-      body: JSON.stringify({ theme: "light" }),
-    }), { DB, APP_ORIGIN: origin });
-    expect(rejected.status).toBe(403);
-    expect(await rejected.json()).toMatchObject({ error: "csrf_origin_rejected" });
+    const attacks = [
+      { origin: attacker, "x-diada-session": "cookie" },
+      { "x-diada-session": "cookie" },
+      { origin, "x-diada-session": "wrong" },
+    ];
+    for (const headers of attacks) {
+      const rejected = await worker.fetch(new Request(origin + "/api/account/preferences", {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          cookie: "diada_session=" + token,
+          ...headers,
+        },
+        body: JSON.stringify({ theme: "light" }),
+      }), { DB, APP_ORIGIN: origin });
+      expect(rejected.status).toBe(403);
+      expect(await rejected.json()).toMatchObject({ error: "csrf_origin_rejected" });
+    }
 
     const unchanged = await worker.fetch(new Request(origin + "/api/account/preferences", {
       headers: { cookie: "diada_session=" + token, origin },
