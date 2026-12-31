@@ -343,6 +343,31 @@ describe("Diada author API", () => {
     expect(audit!.count).toBeGreaterThanOrEqual(2);
   });
 
+  it("bounds author lore create and edit bodies and rejects non-string fields", async () => {
+    const author = await register("author-body-limit@example.test");
+    await grantAuthor(author);
+    const oversizedCreate = await worker.fetch(new Request("https://diada.test/api/author/lore", {
+      method: "POST", headers: { authorization: "Bearer " + author, "content-type": "application/json" },
+      body: JSON.stringify({ slug: "oversized-entry", entry_type: "article", title: "Oversized", body_markdown: "x".repeat(128 * 1024) }),
+    }), { DB, APP_ORIGIN: "https://diada.test" });
+    expect(oversizedCreate.status).toBe(413);
+    expect(await DB.prepare("SELECT id FROM lore_entries WHERE slug='oversized-entry'").first()).toBeNull();
+
+    const created = await request("/api/author/lore", "POST", {
+      slug: "bounded-entry", entry_type: "article", title: "Bounded", body_markdown: "Original text",
+    }, author);
+    expect(created.response.status).toBe(201);
+    const entryId = created.data.item.id;
+    const oversizedEdit = await worker.fetch(new Request("https://diada.test/api/author/lore/" + entryId, {
+      method: "PATCH", headers: { authorization: "Bearer " + author, "content-type": "application/json" },
+      body: JSON.stringify({ body_markdown: "x".repeat(128 * 1024) }),
+    }), { DB, APP_ORIGIN: "https://diada.test" });
+    expect(oversizedEdit.status).toBe(413);
+    const invalidType = await request("/api/author/lore/" + entryId, "PATCH", { title: { injected: true } }, author);
+    expect(invalidType.response.status).toBe(400);
+    expect((await request("/api/author/lore/" + entryId, "GET", undefined, author)).data.item.title).toBe("Bounded");
+  });
+
   it("rejects malformed author content and slug conflicts", async () => {
     const author = await register("author-validation@example.test");
     await grantAuthor(author);
