@@ -621,6 +621,10 @@ export default {
         const q = url.searchParams.get("q");
         const requestedLimit = url.searchParams.get("limit");
         const parsedLimit = requestedLimit === null ? 30 : Number(requestedLimit);
+        if (type !== null && (!/^[a-z0-9_-]{1,60}$/i.test(type)))
+          return json({ error: "invalid_type" }, 400, cors);
+        if (q !== null && q.length > 100)
+          return json({ error: "invalid_query" }, 400, cors);
         if (!Number.isInteger(parsedLimit) || parsedLimit < 1)
           return json({ error: "invalid_limit" }, 400, cors);
         const limit = Math.min(parsedLimit, 100);
