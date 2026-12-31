@@ -1,4 +1,4 @@
-export interface Env { DB: D1Database; APP_ORIGIN?: string; }
+export interface Env { DB: D1Database; MEDIA?: R2Bucket; APP_ORIGIN?: string; }
 
 const json = (data: unknown, status = 200, headers: HeadersInit = {}) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", ...headers } });
@@ -182,6 +182,65 @@ export default {
         const user = await currentUser(request, env);
         if (!user) return json({ error: "unauthorized" }, 401, cors);
         if (!(await hasEditorialAccess(env, user.id))) return json({ error: "forbidden" }, 403, cors);
+
+        // Media upload and deletion are private author operations. R2 is optional until staging is provisioned.
+        if (url.pathname === "/api/author/media" && request.method === "POST") {
+          if (!env.MEDIA) return json({error:"media_storage_unavailable"},503,cors);
+          const mime = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+          const formats: Record<string,{ext:string;signature:(bytes:Uint8Array)=>boolean}> = {
+            "image/png": {ext:"png",signature:b=>b.length>=8&&b[0]===0x89&&b[1]===0x50&&b[2]===0x4e&&b[3]===0x47&&b[4]===0x0d&&b[5]===0x0a&&b[6]===0x1a&&b[7]===0x0a},
+            "image/jpeg": {ext:"jpg",signature:b=>b.length>=3&&b[0]===0xff&&b[1]===0xd8&&b[2]===0xff},
+            "image/webp": {ext:"webp",signature:b=>b.length>=12&&String.fromCharCode(...b.slice(0,4))==="RIFF"&&String.fromCharCode(...b.slice(8,12))==="WEBP"}
+          };
+          const format=formats[mime];
+          if (!format) return json({error:"unsupported_media_type"},415,cors);
+          const declared=Number(request.headers.get("Content-Length")||0);
+          if (declared>5*1024*1024) return json({error:"media_too_large"},413,cors);
+          const bytes=new Uint8Array(await request.arrayBuffer());
+          if (!bytes.length || bytes.length>5*1024*1024) return json({error:bytes.length?"media_too_large":"empty_media"},bytes.length?413:400,cors);
+          if (!format.signature(bytes)) return json({error:"media_signature_mismatch"},400,cors);
+          const entryId=(url.searchParams.get("entry_id")||"").trim()||null;
+          if (entryId) {
+            const entry=await env.DB.prepare("SELECT id FROM lore_entries WHERE id=? AND deleted_at IS NULL").bind(entryId).first();
+            if (!entry) return json({error:"entry_not_found"},404,cors);
+          }
+          const mediaId=id("med");
+          const storageKey="media/"+mediaId+"."+format.ext;
+          const filename=(request.headers.get("X-Media-Filename")||"image."+format.ext).replace(/[\\/\\r\\n\\0]/g,"_").slice(0,150)||"image."+format.ext;
+          const mediaType=(url.searchParams.get("media_type")||"image").trim();
+          if (!["image","map","diagram"].includes(mediaType)) return json({error:"invalid_media_type"},400,cors);
+          await env.MEDIA.put(storageKey,bytes,{httpMetadata:{contentType:mime,cacheControl:"private, no-store"}});
+          try {
+            await env.DB.prepare("INSERT INTO media_assets(id,entry_id,media_type,storage_key,filename,mime_type,size_bytes,uploaded_by) VALUES(?,?,?,?,?,?,?,?)")
+              .bind(mediaId,entryId,mediaType,storageKey,filename,mime,bytes.length,user.id).run();
+          } catch {
+            await env.MEDIA.delete(storageKey);
+            return json({error:"media_metadata_failed"},500,cors);
+          }
+          await env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details_json) VALUES(?,?,?,?,?,?)")
+            .bind(id("aud"),user.id,"media.upload","media_asset",mediaId,JSON.stringify({entry_id:entryId,mime_type:mime,size_bytes:bytes.length}).slice(0,2000)).run();
+          return json({ok:true,item:{id:mediaId,entry_id:entryId,media_type:mediaType,filename,mime_type:mime,size_bytes:bytes.length,alt_text:null,caption:null}},201,cors);
+        }
+
+        const mediaDeleteMatch=url.pathname.match(/^\\/api\\/author\\/media\\/([a-zA-Z0-9_-]+)$/);
+        if (mediaDeleteMatch && request.method === "DELETE") {
+          if (!env.MEDIA) return json({error:"media_storage_unavailable"},503,cors);
+          const asset=await env.DB.prepare("SELECT id,storage_key,entry_id FROM media_assets WHERE id=?").bind(mediaDeleteMatch[1]).first<{id:string;storage_key:string;entry_id:string|null}>();
+          if (!asset) return json({error:"not_found"},404,cors);
+          await env.MEDIA.delete(asset.storage_key);
+          await env.DB.prepare("DELETE FROM media_assets WHERE id=?").bind(asset.id).run();
+          await env.DB.prepare("INSERT INTO audit_log(id,actor_user_id,action,target_type,target_id,details_json) VALUES(?,?,?,?,?,?)")
+            .bind(id("aud"),user.id,"media.delete","media_asset",asset.id,JSON.stringify({entry_id:asset.entry_id}).slice(0,2000)).run();
+          return json({ok:true,id:asset.id},200,cors);
+        }
+
+        if (url.pathname === "/api/author/media" && request.method === "GET") {
+          const entryId=(url.searchParams.get("entry_id")||"").trim();
+          const result=entryId
+            ? await env.DB.prepare("SELECT id,entry_id,media_type,filename,mime_type,size_bytes,alt_text,caption,uploaded_by,created_at FROM media_assets WHERE entry_id=? ORDER BY created_at DESC").bind(entryId).all()
+            : await env.DB.prepare("SELECT id,entry_id,media_type,filename,mime_type,size_bytes,alt_text,caption,uploaded_by,created_at FROM media_assets ORDER BY created_at DESC LIMIT 100").all();
+          return json({items:result.results,count:result.results.length},200,cors);
+        }
 
         if (url.pathname === "/api/author/lore" && request.method === "GET") {
           const query = (url.searchParams.get("q") || "").trim().slice(0,120);
@@ -430,6 +489,23 @@ export default {
           return json({ ok: true, entry_id: entryId, favorited: false }, 200, cors);
         }
         return json({ error: "not_found" }, 404, cors);
+      }
+
+      const mediaReadMatch=url.pathname.match(/^\\/api\\/media\\/([a-zA-Z0-9_-]+)$/);
+      if (mediaReadMatch && request.method === "GET") {
+        if (!env.MEDIA) return json({error:"media_storage_unavailable"},503,cors);
+        const asset=await env.DB.prepare("SELECT m.id,m.storage_key,m.mime_type,m.filename,m.entry_id,l.visibility,l.canon_status,l.deleted_at FROM media_assets m LEFT JOIN lore_entries l ON l.id=m.entry_id WHERE m.id=? LIMIT 1")
+          .bind(mediaReadMatch[1]).first<{id:string;storage_key:string;mime_type:string;filename:string;entry_id:string|null;visibility:string|null;canon_status:string|null;deleted_at:string|null}>();
+        if (!asset) return json({error:"not_found"},404,cors);
+        const isPublic=Boolean(asset.entry_id&&asset.visibility==="public"&&asset.canon_status==="canon"&&!asset.deleted_at);
+        if (!isPublic) {
+          const user=await currentUser(request,env);
+          if (!user || !(await hasEditorialAccess(env,user.id))) return json({error:"not_found"},404,cors);
+        }
+        const object=await env.MEDIA.get(asset.storage_key);
+        if (!object) return json({error:"media_object_missing"},404,cors);
+        const headers=new Headers({"content-type":asset.mime_type,"x-content-type-options":"nosniff","content-disposition":"inline; filename=diada-media."+({ "image/png":"png","image/jpeg":"jpg","image/webp":"webp"}[asset.mime_type]||"bin"),"cache-control":isPublic?"public, max-age=3600":"private, no-store"});
+        return new Response(object.body,{status:200,headers});
       }
 
       // Readers can only retrieve entries explicitly published as public canon.
