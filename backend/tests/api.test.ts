@@ -935,3 +935,27 @@ describe("Account suspension enforcement", () => {
     expect(authorList.data.error).toBe("unauthorized");
   });
 });
+
+
+describe("Editorial role revocation enforcement", () => {
+  it("removes author API access from an existing reader session when the role is revoked", async () => {
+    const token = await register("role-revocation-session@example.test");
+    const me = await request("/api/auth/me", "GET", undefined, token);
+    expect(me.response.status).toBe(200);
+
+    const beforeGrant = await request("/api/author/lore", "GET", undefined, token);
+    expect(beforeGrant.response.status).toBe(403);
+
+    await DB.prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?, 'role_author')").bind(me.data.user.id).run();
+    const afterGrant = await request("/api/author/lore", "GET", undefined, token);
+    expect(afterGrant.response.status).toBe(200);
+
+    await DB.prepare("DELETE FROM user_roles WHERE user_id=? AND role_id='role_author'").bind(me.data.user.id).run();
+    const afterRevoke = await request("/api/author/lore", "GET", undefined, token);
+    expect(afterRevoke.response.status).toBe(403);
+    expect(afterRevoke.data.error).toBe("forbidden");
+
+    const readerSession = await request("/api/auth/me", "GET", undefined, token);
+    expect(readerSession.response.status).toBe(200);
+  });
+});
