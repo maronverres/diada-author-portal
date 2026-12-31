@@ -444,5 +444,25 @@ describe("Author media API", () => {
     expect((await worker.fetch(new Request("https://diada.test/api/media/"+media),{DB,MEDIA,APP_ORIGIN:"https://diada.test"})).status).toBe(404);
     const audit=await DB.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE target_id=?").bind(media).first<{count:number}>();
     expect(audit!.count).toBe(2);
+    const metadata=await DB.prepare("SELECT id FROM media_assets WHERE id=?").bind(media).first();
+    expect(metadata).toBeNull();
+    const objects=await MEDIA.list();
+    expect(objects.objects).toHaveLength(0);
+  });
+
+  it("writes upload metadata and audit together in the successful path", async () => {
+    const author=await register("media-audit-author@example.test");
+    await grantAuthor(author);
+    const png=Uint8Array.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x01]);
+    const upload=await worker.fetch(new Request("https://diada.test/api/author/media",{
+      method:"POST",headers:{authorization:"Bearer "+author,"content-type":"image/png"},body:png,
+    }),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(upload.status).toBe(201);
+    const data=await upload.json() as any;
+    const metadata=await DB.prepare("SELECT id,storage_key FROM media_assets WHERE id=?").bind(data.item.id).first<{id:string;storage_key:string}>();
+    expect(metadata).toBeTruthy();
+    const audit=await DB.prepare("SELECT action FROM audit_log WHERE target_id=?").bind(data.item.id).first<{action:string}>();
+    expect(audit?.action).toBe("media.upload");
+    expect((await MEDIA.get(metadata!.storage_key))?.size).toBe(png.length);
   });
 });
