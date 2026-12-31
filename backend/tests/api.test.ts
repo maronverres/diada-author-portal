@@ -230,6 +230,15 @@ describe("Diada author API", () => {
     const entryId = created.data.item.id as string;
     expect(created.data.item).toMatchObject({canon_status:"draft",visibility:"private"});
     expect((await request("/api/lore/" + entryId)).response.status).toBe(404);
+    const authorList = await request("/api/author/lore?status=draft&q=Test%20Author", "GET", undefined, author);
+    expect(authorList.response.status).toBe(200);
+    expect(authorList.data.items.some((item:any)=>item.id===entryId && item.visibility==="private")).toBe(true);
+    const authorRead = await request("/api/author/lore/" + entryId, "GET", undefined, author);
+    expect(authorRead.response.status).toBe(200);
+    expect(authorRead.data.item.body_markdown).toBe("# First draft");
+    const reader = await register("author-list-reader@example.test");
+    expect((await request("/api/author/lore", "GET", undefined, reader)).response.status).toBe(403);
+    expect((await request("/api/author/lore/" + entryId, "GET", undefined, reader)).response.status).toBe(403);
 
     const edit = await request("/api/author/lore/" + entryId, "PATCH", {title:"Updated Title",body_markdown:"# Revised"}, author);
     expect(edit.response.status).toBe(200);
