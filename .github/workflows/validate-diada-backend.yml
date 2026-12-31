@@ -45,6 +45,8 @@ jobs:
         run: npm test
       - name: Worker build dry run
         run: npx wrangler deploy --dry-run --outdir .worker-build
+      - name: Check staging smoke script syntax
+        run: node --check backend/scripts/staging-smoke.mjs
       - name: Validate isolated staging config
         run: |
           node -e "const fs=require('fs');const s=fs.readFileSync('wrangler.staging.toml','utf8');if(!s.includes('name = \\"diada-api-staging\\"'))throw Error('Staging Worker name missing');if(!s.includes('database_name = \\"diada-db-staging\\"'))throw Error('Staging D1 name missing');if(s.includes('dadd64b8-0555-4990-a147-325717777637'))throw Error('Production D1 ID in staging config');if(!s.includes('00000000-0000-0000-0000-000000000000'))throw Error('Staging placeholder missing');"
