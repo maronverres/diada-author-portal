@@ -23,8 +23,14 @@ Do not reuse production D1 ID or production Worker route for staging.
 5. Check CORS response for the staging origin, credentials, and allowed `x-diada-session` header.
 6. Apply migrations to staging D1 only, then verify table list and migration history.
 
+## Read-only automated smoke test
+
+After a staging Worker and test site exist, run the GitHub Actions workflow [Diada staging smoke test](../.github/workflows/diada-staging-smoke.yml) manually and provide the staging API HTTPS URL and exact site origin. It checks health, public lore visibility, unauthenticated route protection, credentialed CORS preflight, and rejection of a foreign Origin. It does not create accounts, edit lore, migrate a remote database, or deploy anything.
+
+The workflow refuses HTTP and API hosts that don't look like staging (a hostname containing `staging` or a `workers.dev` URL). Confirm the entered URL is the isolated test Worker before starting it.
+
 ## Test checklist
-- `GET /api/health` responds with expected health payload.
+- `GET /api/health` responds with expected health payload (covered by smoke test).
 - Public lore API returns no draft/private/non-canon records.
 - Reader registration creates reader role only and cookie-mode response does not return a bearer token.
 - Cookie is Secure, HttpOnly, SameSite=None, Path=/api; browser can use it over HTTPS.
