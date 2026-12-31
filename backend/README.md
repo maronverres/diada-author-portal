@@ -60,7 +60,9 @@ Cloudflare Worker + D1 для общего сайта-атласа и будущ
 - `POST /api/author/lore/:id/unpublish` — снятие с публикации.
 - `GET /api/author/lore/:id/versions` — история версий.
 - `POST /api/author/lore/:id/restore/:versionId` — восстановление версии.
-- `GET /api/author/lore/:id/relations` и `PUT /api/author/lore/:id/relations` — чтение и изменение связей.
+- `GET /api/author/lore/:id/relations` — чтение связей.
+- `POST /api/author/lore/:id/relations` — создание связи.
+- `DELETE /api/author/relations/:relation-id` — удаление связи.
 - `GET /api/author/audit` — журнал действий.
 
 Права автора проверяются сервером. В браузере мастерская использует API adapter; авторские операции покрыты backend и UI тестами.
