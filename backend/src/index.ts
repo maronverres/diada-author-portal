@@ -200,7 +200,11 @@ export default {
         const password = String(body.password || "");
         const row = await env.DB.prepare("SELECT u.id,u.email,u.display_name,u.account_status,c.password_hash FROM users u JOIN user_credentials c ON c.user_id=u.id WHERE u.email=? LIMIT 1")
           .bind(email).first<{id:string;email:string;display_name:string|null;account_status:string;password_hash:string}>();
-        const valid = row && row.account_status === "active" && await verifyPassword(password,row.password_hash);
+        // Always perform one PBKDF2 verification, even for unknown or inactive accounts,
+        // so login responses do not reveal account existence through an obvious timing gap.
+        const dummyHash = "pbkdf2-sha256$120000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        const passwordValid = await verifyPassword(password, row?.password_hash ?? dummyHash);
+        const valid = Boolean(row && row.account_status === "active" && passwordValid);
         if (!valid) return json({error:"invalid_credentials"},401,cors);
         return authResponse(request,env,{id:row.id,email:row.email,display_name:row.display_name},cors);
       }
