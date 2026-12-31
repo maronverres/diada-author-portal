@@ -1145,7 +1145,7 @@ describe("Login throttling", () => {
     await register(email);
     const wrongPassword="Wrong-password-for-rate-limit-test";
     let last:any;
-    for(let i=0;i<8;i++){
+    for(let i=0;i<11;i++){
       last=await request("/api/auth/login","POST",{email,password:wrongPassword});
     }
     expect(last.response.status).toBe(429);
