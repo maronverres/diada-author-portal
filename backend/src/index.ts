@@ -3,6 +3,10 @@ export interface Env { DB: D1Database; MEDIA?: R2Bucket; APP_ORIGIN?: string; }
 const json = (data: unknown, status = 200, headers: HeadersInit = {}) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", ...headers } });
 
+function isJsonRequest(request: Request): boolean {
+  return (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase() === "application/json";
+}
+
 function corsHeaders(request: Request, env: Env): HeadersInit {
   const origin = request.headers.get("Origin");
   if (origin && env.APP_ORIGIN && origin === env.APP_ORIGIN) {
@@ -154,6 +158,7 @@ export default {
         return json({ ok: true, service: "diada-api", stage: "auth-foundation" }, 200, cors);
 
       if (url.pathname === "/api/auth/register" && request.method === "POST") {
+        if (!isJsonRequest(request)) return json({error:"unsupported_media_type"},415,cors);
         if (await rateLimited(request,env)) return json({error:"too_many_attempts"},429,cors);
         let body: {email?:string;password?:string;display_name?:string};
         const rawBody = await readLimitedBody(request, 16 * 1024);
@@ -186,6 +191,7 @@ export default {
       }
 
       if (url.pathname === "/api/auth/login" && request.method === "POST") {
+        if (!isJsonRequest(request)) return json({error:"unsupported_media_type"},415,cors);
         if (await rateLimited(request,env)) return json({error:"too_many_attempts"},429,cors);
         let body: {email?:string;password?:string};
         const rawBody = await readLimitedBody(request, 16 * 1024);
