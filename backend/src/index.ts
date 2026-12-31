@@ -196,6 +196,44 @@ export default {
           return json({items:result.results,count:result.results.length,limit},200,cors);
         }
 
+        const relationsMatch = url.pathname.match(/^\/api\/author\/lore\/([a-zA-Z0-9_-]+)\/relations$/);
+        if (relationsMatch && request.method === "GET") {
+          const entry = await env.DB.prepare("SELECT id FROM lore_entries WHERE id=? AND deleted_at IS NULL").bind(relationsMatch[1]).first();
+          if (!entry) return json({error:"not_found"},404,cors);
+          const result = await env.DB.prepare("SELECT r.id,r.from_entry_id,r.to_entry_id,r.relation_type,r.description,r.created_at,l.slug AS target_slug,l.entry_type AS target_type,l.title AS target_title,l.canon_status AS target_status,l.visibility AS target_visibility FROM entry_relations r JOIN lore_entries l ON l.id=r.to_entry_id WHERE r.from_entry_id=? AND l.deleted_at IS NULL ORDER BY r.created_at DESC")
+            .bind(relationsMatch[1]).all();
+          return json({items:result.results,count:result.results.length},200,cors);
+        }
+
+        if (relationsMatch && request.method === "POST") {
+          let body:{to_entry_id?:string;relation_type?:string;description?:string|null};
+          try { body=await request.json() as typeof body; } catch { return json({error:"invalid_json"},400,cors); }
+          const targetId=String(body.to_entry_id||"").trim();
+          const relationType=String(body.relation_type||"").trim().toLowerCase();
+          const description=body.description==null?null:String(body.description).trim().slice(0,1000);
+          const source=await env.DB.prepare("SELECT id FROM lore_entries WHERE id=? AND deleted_at IS NULL").bind(relationsMatch[1]).first();
+          const target=await env.DB.prepare("SELECT id FROM lore_entries WHERE id=? AND deleted_at IS NULL").bind(targetId).first();
+          if (!source || !target) return json({error:"not_found"},404,cors);
+          if (!targetId || targetId===relationsMatch[1] || !/^[a-z0-9_-]+$/.test(targetId) || !relationType || relationType.length>60)
+            return json({error:"invalid_relation"},400,cors);
+          try {
+            const relationId=id("rel");
+            await env.DB.prepare("INSERT INTO entry_relations(id,from_entry_id,to_entry_id,relation_type,description) VALUES(?,?,?,?,?)")
+              .bind(relationId,relationsMatch[1],targetId,relationType,description).run();
+            await auditLore(env,user.id,"lore.relation.create",relationsMatch[1],{relation_id:relationId,target_entry_id:targetId,relation_type:relationType});
+            return json({ok:true,item:{id:relationId,from_entry_id:relationsMatch[1],to_entry_id:targetId,relation_type:relationType,description}},201,cors);
+          } catch { return json({error:"relation_conflict"},409,cors); }
+        }
+
+        const relationDeleteMatch=url.pathname.match(/^\/api\/author\/relations\/([a-zA-Z0-9_-]+)$/);
+        if (relationDeleteMatch && request.method === "DELETE") {
+          const relation=await env.DB.prepare("SELECT id,from_entry_id FROM entry_relations WHERE id=?").bind(relationDeleteMatch[1]).first<{id:string;from_entry_id:string}>();
+          if (!relation) return json({error:"not_found"},404,cors);
+          await env.DB.prepare("DELETE FROM entry_relations WHERE id=?").bind(relation.id).run();
+          await auditLore(env,user.id,"lore.relation.delete",relation.from_entry_id,{relation_id:relation.id});
+          return json({ok:true,id:relation.id},200,cors);
+        }
+
         const authorEntryMatch = url.pathname.match(/^\/api\/author\/lore\/([a-zA-Z0-9_-]+)$/);
         if (authorEntryMatch && request.method === "GET") {
           const entry = await env.DB.prepare("SELECT id,slug,entry_type,title,summary,body_markdown,canon_status,visibility,created_by,updated_by,created_at,updated_at,published_at FROM lore_entries WHERE id=? AND deleted_at IS NULL")
