@@ -1,4 +1,4 @@
-name: Provision Diada D1 and apply migrations
+name: Provision Diada STAGING D1 and apply migrations
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: diada-d1-provision-feature-backend
+  group: diada-staging-d1-provision-feature-backend
   cancel-in-progress: false
 
 jobs:
@@ -27,7 +27,7 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing repository secret CLOUDFLARE_API_TOKEN"; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Missing repository variable CLOUDFLARE_ACCOUNT_ID"; exit 1; }
 
-      - name: Find or create D1 database
+      - name: Find or create isolated staging D1 database
         id: d1
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -38,66 +38,67 @@ jobs:
           API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database"
           LIST="$(curl --silent --show-error --fail -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" "$API")"
           echo "$LIST" | jq -e '.success == true' >/dev/null
-          DB_ID="$(echo "$LIST" | jq -r '.result[] | select(.name == "diada-db") | .uuid' | head -n 1)"
+          DB_ID="$(echo "$LIST" | jq -r '.result[] | select(.name == "diada-db-staging") | .uuid' | head -n 1)"
           if [ -z "$DB_ID" ]; then
-            echo "D1 database diada-db not found; creating in EU jurisdiction."
-            CREATED="$(curl --silent --show-error --fail -X POST "$API" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data '{"name":"diada-db","jurisdiction":"eu"}')"
+            echo "Staging D1 database diada-db-staging not found; creating in EU jurisdiction."
+            CREATED="$(curl --silent --show-error --fail -X POST "$API" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data '{"name":"diada-db-staging","jurisdiction":"eu"}')"
             echo "$CREATED" | jq -e '.success == true' >/dev/null
             DB_ID="$(echo "$CREATED" | jq -r '.result.uuid')"
           else
-            echo "Found existing D1 database diada-db; will reuse it."
+            echo "Found existing staging D1 database diada-db-staging; will reuse it."
           fi
           test -n "$DB_ID" && test "$DB_ID" != "null"
           echo "database_id=$DB_ID" >> "$GITHUB_OUTPUT"
-          echo "Resolved D1 database: diada-db"
+          echo "Resolved isolated staging D1 database: diada-db-staging"
 
-      - name: Set D1 ID in Wrangler config
+      - name: Set staging D1 ID in staging Wrangler config
         env:
           D1_ID: ${{ steps.d1.outputs.database_id }}
         run: |
           python3 - <<'PY'
           import os, re
-          path = "backend/wrangler.toml"
+          path = "backend/wrangler.staging.toml"
           text = open(path, encoding="utf-8").read()
           new = os.environ["D1_ID"]
           updated, count = re.subn(r'(?m)^database_id = "[^"]+"$', f'database_id = "{new}"', text, count=1)
           if count != 1:
-              raise SystemExit("Expected exactly one database_id line in backend/wrangler.toml")
-          if "REPLACE_WITH_D1_DATABASE_ID" in updated:
-              raise SystemExit("Placeholder remains in Wrangler config")
+              raise SystemExit("Expected exactly one database_id line in backend/wrangler.staging.toml")
+          if "00000000-0000-0000-0000-000000000000" in updated:
+              raise SystemExit("Staging database ID placeholder remains")
           open(path, "w", encoding="utf-8").write(updated)
           PY
 
-      - name: Install Wrangler and apply remote migrations
+      - name: Install Wrangler and apply migrations to staging only
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         working-directory: backend
         run: |
           npm install --no-audit --no-fund
-          npx wrangler d1 migrations apply diada-db --remote
+          npx wrangler d1 migrations apply diada-db-staging --remote --config wrangler.staging.toml
 
-      - name: Verify database tables
+      - name: Verify staging database tables
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         working-directory: backend
         run: |
-          npx wrangler d1 execute diada-db --remote --command "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;"
+          npx wrangler d1 execute diada-db-staging --remote --config wrangler.staging.toml --command "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;"
 
-      - name: Commit database ID to feature branch
+      - name: Commit staging database ID to feature branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add backend/wrangler.toml
+          git add backend/wrangler.staging.toml
           if git diff --cached --quiet; then
-            echo "Wrangler config already contains the correct D1 ID; nothing to commit."
+            echo "Staging Wrangler config already contains the correct D1 ID; nothing to commit."
           else
-            git commit -m "Configure Cloudflare D1 database ID"
+            git commit -m "Configure isolated Cloudflare staging D1 database ID"
             git push origin feature/backend-foundation
           fi
 
       - name: Report completion
         run: |
-          echo "D1 database diada-db is provisioned and migrations were applied."
-          echo "The backend remains on feature/backend-foundation and was not deployed."
+          echo "Isolated staging D1 database diada-db-staging is provisioned and migrations were applied."
+          echo "Only backend/wrangler.staging.toml was updated."
+          echo "No Worker deployment and no Production database changes were requested by this workflow."
