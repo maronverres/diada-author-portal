@@ -7,9 +7,11 @@ const mf = new Miniflare({
   modules: true,
   script: "export default { fetch() { return new Response('test worker'); } }",
   compatibilityDate: "2026-12-30",
-  d1Databases: { DB: "diada-test" },\n  r2Buckets: { MEDIA: "diada-media-test" },
+  d1Databases: { DB: "diada-test" },
+  r2Buckets: { MEDIA: "diada-media-test" },
 });
-let DB: D1Database;\nlet MEDIA: R2Bucket;
+let DB: D1Database;
+let MEDIA: R2Bucket;
 
 async function executeSqlStatements(sql: string) {
   // D1 exec's script parser can mishandle migration text in this Miniflare setup.
@@ -47,7 +49,8 @@ async function seedLore(id: string, visibility = "public", canon = "canon") {
 }
 
 beforeAll(async () => {
-  DB = await mf.getD1Database("DB");\n  MEDIA = await mf.getR2Bucket("MEDIA");
+  DB = await mf.getD1Database("DB");
+  MEDIA = await mf.getR2Bucket("MEDIA");
   const schema = await readFile(new URL("../schema/0001_initial.sql", import.meta.url), "utf8");
   const authLimits = await readFile(new URL("../schema/0002_auth_rate_limits.sql", import.meta.url), "utf8");
   const d1Schema = schema.replace(/^PRAGMA foreign_keys = ON;\s*/m, "");
@@ -56,7 +59,9 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  const stored = await MEDIA.list();\n  if (stored.objects.length) await MEDIA.delete(stored.objects.map((object) => object.key));\n  await executeSqlStatements("DELETE FROM audit_log; DELETE FROM media_assets; DELETE FROM entry_versions; DELETE FROM sessions; DELETE FROM favorites; DELETE FROM reading_progress; DELETE FROM reading_history; DELETE FROM user_preferences; DELETE FROM user_credentials; DELETE FROM user_roles; DELETE FROM lore_entries; DELETE FROM users; DELETE FROM auth_rate_limits;");
+  const stored = await MEDIA.list();
+  if (stored.objects.length) await MEDIA.delete(stored.objects.map((object) => object.key));
+  await executeSqlStatements("DELETE FROM audit_log; DELETE FROM media_assets; DELETE FROM entry_versions; DELETE FROM sessions; DELETE FROM favorites; DELETE FROM reading_progress; DELETE FROM reading_history; DELETE FROM user_preferences; DELETE FROM user_credentials; DELETE FROM user_roles; DELETE FROM lore_entries; DELETE FROM users; DELETE FROM auth_rate_limits;");
 });
 
 afterAll(async () => {
@@ -382,7 +387,9 @@ describe("browser cookie sessions", () => {
     expect(rejected.data.error).toBe("csrf_origin_rejected");
   });
 });
-\n\ndescribe("Author media API", () => {
+
+
+describe("Author media API", () => {
   async function grantAuthor(token: string) {
     const me = await request("/api/auth/me", "GET", undefined, token);
     await DB.prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?, 'role_author')").bind(me.data.user.id).run();
