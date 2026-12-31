@@ -466,3 +466,30 @@ describe("Author media API", () => {
     expect((await MEDIA.get(metadata!.storage_key))?.size).toBe(png.length);
   });
 });
+
+
+describe("Media visibility revocation", () => {
+  it("stops serving attached media publicly as soon as its lore entry is unpublished", async () => {
+    const author=await register("media-revoke-author@example.test");
+    await grantAuthorForMedia(author);
+    const draft=await request("/api/author/lore","POST",{slug:"media-revoke-entry",entry_type:"article",title:"Visibility test",body_markdown:"Text"},author);
+    expect(draft.response.status).toBe(201);
+    const entryId=draft.data.item.id;
+    const png=Uint8Array.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x01]);
+    const upload=await worker.fetch(new Request("https://diada.test/api/author/media?entry_id="+entryId,{
+      method:"POST",headers:{authorization:"Bearer "+author,"content-type":"image/png"},body:png,
+    }),{DB,MEDIA,APP_ORIGIN:"https://diada.test"});
+    expect(upload.status).toBe(201);
+    const mediaId=(await upload.json() as any).item.id;
+    expect((await request("/api/author/lore/"+entryId+"/publish","POST",{},author)).response.status).toBe(200);
+    expect((await worker.fetch(new Request("https://diada.test/api/media/"+mediaId),{DB,MEDIA,APP_ORIGIN:"https://diada.test"})).status).toBe(200);
+    expect((await request("/api/author/lore/"+entryId+"/unpublish","POST",{},author)).response.status).toBe(200);
+    expect((await worker.fetch(new Request("https://diada.test/api/media/"+mediaId),{DB,MEDIA,APP_ORIGIN:"https://diada.test"})).status).toBe(404);
+    expect((await worker.fetch(new Request("https://diada.test/api/media/"+mediaId,{headers:{authorization:"Bearer "+author}}),{DB,MEDIA,APP_ORIGIN:"https://diada.test"})).status).toBe(200);
+  });
+
+  async function grantAuthorForMedia(token: string) {
+    const me=await request("/api/auth/me","GET",undefined,token);
+    await DB.prepare("INSERT INTO user_roles(user_id,role_id) VALUES(?, 'role_author')").bind(me.data.user.id).run();
+  }
+});
