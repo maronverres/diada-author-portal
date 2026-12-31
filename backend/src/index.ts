@@ -204,8 +204,8 @@ export default {
         // so login responses do not reveal account existence through an obvious timing gap.
         const dummyHash = "pbkdf2-sha256$120000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
         const passwordValid = await verifyPassword(password, row?.password_hash ?? dummyHash);
-        const valid = Boolean(row && row.account_status === "active" && passwordValid);
-        if (!valid) return json({error:"invalid_credentials"},401,cors);
+        if (!row || row.account_status !== "active" || !passwordValid)
+          return json({error:"invalid_credentials"},401,cors);
         return authResponse(request,env,{id:row.id,email:row.email,display_name:row.display_name},cors);
       }
 
