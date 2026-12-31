@@ -371,7 +371,17 @@ export default {
 
         if (url.pathname === "/api/author/lore" && request.method === "POST") {
           let body: { slug?:string; entry_type?:string; title?:string; summary?:string|null; body_markdown?:string };
-          try { body = await request.json() as typeof body; } catch { return json({ error:"invalid_json" },400,cors); }
+          const rawBody = await readLimitedBody(request, 128 * 1024);
+          if (rawBody === null) return json({error:"request_too_large"},413,cors);
+          try { body = JSON.parse(new TextDecoder().decode(rawBody)) as typeof body; } catch { return json({ error:"invalid_json" },400,cors); }
+          if (!body || typeof body !== "object" || Array.isArray(body) ||
+              Object.keys(body).some(key => !["slug","entry_type","title","summary","body_markdown"].includes(key)) ||
+              (body.slug !== undefined && typeof body.slug !== "string") ||
+              (body.entry_type !== undefined && typeof body.entry_type !== "string") ||
+              (body.title !== undefined && typeof body.title !== "string") ||
+              (body.summary !== undefined && body.summary !== null && typeof body.summary !== "string") ||
+              (body.body_markdown !== undefined && typeof body.body_markdown !== "string"))
+            return json({error:"invalid_lore_fields"},400,cors);
           const slug = String(body.slug || "").trim().toLowerCase();
           const entryType = String(body.entry_type || "").trim().toLowerCase();
           const title = String(body.title || "").trim();
@@ -435,7 +445,19 @@ export default {
         const editMatch = url.pathname.match(/^\/api\/author\/lore\/([a-zA-Z0-9_-]+)$/);
         if (editMatch && request.method === "PATCH") {
           let body: {slug?:string;entry_type?:string;title?:string;summary?:string|null;body_markdown?:string;canon_status?:string;visibility?:string};
-          try { body = await request.json() as typeof body; } catch { return json({error:"invalid_json"},400,cors); }
+          const rawBody = await readLimitedBody(request, 128 * 1024);
+          if (rawBody === null) return json({error:"request_too_large"},413,cors);
+          try { body = JSON.parse(new TextDecoder().decode(rawBody)) as typeof body; } catch { return json({error:"invalid_json"},400,cors); }
+          if (!body || typeof body !== "object" || Array.isArray(body) ||
+              Object.keys(body).some(key => !["slug","entry_type","title","summary","body_markdown","canon_status","visibility"].includes(key)) ||
+              (body.slug !== undefined && typeof body.slug !== "string") ||
+              (body.entry_type !== undefined && typeof body.entry_type !== "string") ||
+              (body.title !== undefined && typeof body.title !== "string") ||
+              (body.summary !== undefined && body.summary !== null && typeof body.summary !== "string") ||
+              (body.body_markdown !== undefined && typeof body.body_markdown !== "string") ||
+              (body.canon_status !== undefined && typeof body.canon_status !== "string") ||
+              (body.visibility !== undefined && typeof body.visibility !== "string"))
+            return json({error:"invalid_lore_fields"},400,cors);
           const entry = await env.DB.prepare("SELECT id,slug,entry_type,title,summary,body_markdown,canon_status,visibility FROM lore_entries WHERE id=? AND deleted_at IS NULL").bind(editMatch[1]).first<any>();
           if (!entry) return json({error:"not_found"},404,cors);
           const allowed = ["slug","entry_type","title","summary","body_markdown","canon_status","visibility"];
