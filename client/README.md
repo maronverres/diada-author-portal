@@ -25,3 +25,10 @@ Do not put secrets or admin tokens in this configuration.
 
 ## Current limitation
 The Worker/API is still not deployed, so the current website continues to use static demo content. The adapters are committed in the feature branch and ready for a configured test API. The atlas map, people, characters, history, and bestiary remain static. Before public login launch, implement a secure persistent session strategy (prefer an HttpOnly Secure SameSite cookie or an equivalent reviewed design); do not put production bearer tokens in localStorage.
+
+
+## Author API adapter
+
+`author-api.js` exposes role-gated operations for listing/searching editorial entries (including private drafts), reading one entry, creating/updating drafts, publishing/unpublishing, viewing version history, and restoring a version. It supports browser cookie session mode or Bearer session mode; the Worker remains the source of truth for role checks. Adapter tests are in `tests/author-api.test.cjs`.
+
+The author adapter is a service layer only. A complete author-facing UI and role bootstrap flow are still future work; no public author signup or client-side role assignment is supported.
