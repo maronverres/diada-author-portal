@@ -145,6 +145,28 @@ export default {
         const user = await currentUser(request, env);
         if (!user) return json({ error: "unauthorized" }, 401, cors);
 
+        if (url.pathname === "/api/account/preferences" && request.method === "GET") {
+          const preferences = await env.DB.prepare("SELECT theme,font_size,reading_comfort,updated_at FROM user_preferences WHERE user_id=?").bind(user.id).first();
+          return json({ preferences: preferences ?? { theme: "dark", font_size: 100, reading_comfort: "standard" } }, 200, cors);
+        }
+        if (url.pathname === "/api/account/preferences" && request.method === "PATCH") {
+          let body: { theme?: string; font_size?: number; reading_comfort?: string };
+          try { body = await request.json() as typeof body; } catch { return json({ error: "invalid_json" }, 400, cors); }
+          if (body.theme !== undefined && !["dark", "light", "system"].includes(body.theme))
+            return json({ error: "invalid_theme" }, 400, cors);
+          if (body.font_size !== undefined && (!Number.isInteger(body.font_size) || body.font_size < 75 || body.font_size > 200))
+            return json({ error: "invalid_font_size" }, 400, cors);
+          if (body.reading_comfort !== undefined && !["standard", "comfortable"].includes(body.reading_comfort))
+            return json({ error: "invalid_reading_comfort" }, 400, cors);
+          if (body.theme === undefined && body.font_size === undefined && body.reading_comfort === undefined)
+            return json({ error: "empty_update" }, 400, cors);
+          const current = await env.DB.prepare("SELECT theme,font_size,reading_comfort FROM user_preferences WHERE user_id=?").bind(user.id).first<{theme:string;font_size:number;reading_comfort:string}>();
+          const next = { theme: body.theme ?? current?.theme ?? "dark", font_size: body.font_size ?? current?.font_size ?? 100, reading_comfort: body.reading_comfort ?? current?.reading_comfort ?? "standard" };
+          await env.DB.prepare("INSERT INTO user_preferences(user_id,theme,font_size,reading_comfort,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET theme=excluded.theme,font_size=excluded.font_size,reading_comfort=excluded.reading_comfort,updated_at=excluded.updated_at")
+            .bind(user.id, next.theme, next.font_size, next.reading_comfort, nowIso()).run();
+          return json({ ok: true, preferences: next }, 200, cors);
+        }
+
         const progressList = url.pathname === "/api/account/reading-progress" && request.method === "GET";
         if (progressList) {
           const result = await env.DB.prepare(
