@@ -124,6 +124,7 @@ describe("Diada reader API", () => {
       ["/api/auth/register", "{", "invalid_json"],
       ["/api/auth/register", "[]", "invalid_json"],
       ["/api/auth/register", JSON.stringify({ email: "bad@example.test", password: "A-secure-test-password-123", role: "author" }), "invalid_registration_fields"],
+      ["/api/auth/register", JSON.stringify({ email: "master-attempt@example.test", password: "A-secure-test-password-123", role: "master", roles: ["reader", "author", "master"], permissions: ["*"] }), "invalid_registration_fields"],
       ["/api/auth/login", "{", "invalid_json"],
       ["/api/auth/login", "[]", "invalid_json"],
       ["/api/auth/login", JSON.stringify({ email: "bad@example.test", password: "A-secure-test-password-123", role: "author" }), "invalid_login_fields"],
