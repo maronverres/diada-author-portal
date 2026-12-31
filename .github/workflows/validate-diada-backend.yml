@@ -9,7 +9,7 @@ on:
       - 'backend/**'
       - 'client/**'
       - 'index.html'
-      - '.github/workflows/validate-diada-backend.yml'
+      - '.github/workflows/**'
   push:
     branches:
       - feature/backend-foundation
