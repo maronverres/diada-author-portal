@@ -959,3 +959,21 @@ describe("Editorial role revocation enforcement", () => {
     expect(readerSession.response.status).toBe(200);
   });
 });
+
+
+describe("Logout session revocation", () => {
+  it("revokes the bearer session immediately and prevents reuse", async () => {
+    const token = await register("logout-revocation@example.test");
+    const before = await request("/api/auth/me", "GET", undefined, token);
+    expect(before.response.status).toBe(200);
+
+    const logout = await request("/api/auth/logout", "POST", {}, token);
+    expect(logout.response.status).toBe(200);
+
+    const after = await request("/api/auth/me", "GET", undefined, token);
+    expect(after.response.status).toBe(401);
+    expect(after.data.error).toBe("unauthorized");
+    const progress = await request("/api/account/reading-progress", "GET", undefined, token);
+    expect(progress.response.status).toBe(401);
+  });
+});
