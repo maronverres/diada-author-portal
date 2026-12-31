@@ -278,7 +278,12 @@ describe("Diada author API", () => {
     const listed=await request("/api/author/lore/"+source+"/relations","GET",undefined,author);
     expect(listed.response.status).toBe(200);
     expect(listed.data.items).toHaveLength(1);
-    expect(listed.data.items[0].target_title).toBe("Two");
+    expect(listed.data.items[0].linked_title).toBe("Two");
+    expect(listed.data.items[0].direction).toBe("outgoing");
+    const incoming=await request("/api/author/lore/"+target+"/relations","GET",undefined,author);
+    expect(incoming.response.status).toBe(200);
+    expect(incoming.data.items).toHaveLength(1);
+    expect(incoming.data.items[0]).toMatchObject({direction:"incoming",linked_entry_id:source,linked_title:"One",relation_type:"influenced_by"});
     const deleted=await request("/api/author/relations/"+added.data.item.id,"DELETE",undefined,author);
     expect(deleted.response.status).toBe(200);
     const empty=await request("/api/author/lore/"+source+"/relations","GET",undefined,author);
