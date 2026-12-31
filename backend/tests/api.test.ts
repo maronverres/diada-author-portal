@@ -1067,3 +1067,41 @@ describe("Expired session enforcement", () => {
     }
   });
 });
+
+
+describe("Expired cookie session enforcement", () => {
+  it("rejects expired browser-cookie sessions on identity and mutation routes", async () => {
+    const origin="https://diada.test";
+    const registration=await worker.fetch(new Request(origin+"/api/auth/register",{
+      method:"POST",
+      headers:{"content-type":"application/json","origin":origin,"x-diada-session":"cookie"},
+      body:JSON.stringify({email:"expired-cookie-session@example.test",password:"A-secure-test-password-123"}),
+    }),{DB,MEDIA,APP_ORIGIN:origin});
+    expect(registration.status).toBe(200);
+    const token=(registration.headers.get("set-cookie")||"").match(/diada_session=([A-Za-z0-9_-]+)/)?.[1];
+    expect(token).toBeTruthy();
+
+    const me=await worker.fetch(new Request(origin+"/api/auth/me",{
+      headers:{cookie:"diada_session="+token,origin},
+    }),{DB,MEDIA,APP_ORIGIN:origin});
+    expect(me.status).toBe(200);
+    const user=await me.json() as {user:{id:string}};
+    await DB.prepare("UPDATE sessions SET expires_at='2000-01-01T00:00:00.000Z' WHERE user_id=?").bind(user.user.id).run();
+
+    const identity=await worker.fetch(new Request(origin+"/api/auth/me",{
+      headers:{cookie:"diada_session="+token,origin},
+    }),{DB,MEDIA,APP_ORIGIN:origin});
+    expect(identity.status).toBe(401);
+
+    const mutation=await worker.fetch(new Request(origin+"/api/account/preferences",{
+      method:"PATCH",
+      headers:{"content-type":"application/json","cookie":"diada_session="+token,origin,"x-diada-session":"cookie"},
+      body:JSON.stringify({theme:"light"}),
+    }),{DB,MEDIA,APP_ORIGIN:origin});
+    expect(mutation.status).toBe(401);
+    expect(await mutation.json()).toMatchObject({error:"unauthorized"});
+
+    const unchanged=await DB.prepare("SELECT theme FROM user_preferences WHERE user_id=?").bind(user.user.id).first<{theme:string}>();
+    expect(unchanged).toEqual({theme:"dark"});
+  });
+});
