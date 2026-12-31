@@ -155,6 +155,32 @@ describe("Diada reader API", () => {
     expect(current.data.preferences.theme).toBe("dark");
   });
 
+  it("bounds and strictly validates reader account request bodies", async () => {
+    const token = await register("account-body-validation@example.test");
+    const unknownPreference = await request("/api/account/preferences", "PATCH", { theme: "light", admin: true }, token);
+    expect(unknownPreference.response.status).toBe(400);
+    const wrongPreferenceType = await request("/api/account/preferences", "PATCH", { font_size: "120" }, token);
+    expect(wrongPreferenceType.response.status).toBe(400);
+    await seedLore("bounded-progress-entry");
+    const unknownProgress = await request("/api/account/reading-progress/bounded-progress-entry", "PUT", { progress: 0.5, admin: true }, token);
+    expect(unknownProgress.response.status).toBe(400);
+    expect(unknownProgress.data.error).toBe("invalid_progress_fields");
+
+    for (const [path, method, body] of [
+      ["/api/account/preferences", "PATCH", { theme: "light" }],
+      ["/api/account/reading-progress/bounded-progress-entry", "PUT", { progress: 0.5 }],
+    ] as const) {
+      const response = await worker.fetch(new Request("https://diada.test" + path, {
+        method, headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+        body: JSON.stringify(body).padEnd(16 * 1024 + 1, " "),
+      }), { DB, APP_ORIGIN: "https://diada.test" });
+      expect(response.status).toBe(413);
+      expect(await response.json()).toMatchObject({ error: "request_too_large" });
+    }
+    expect((await request("/api/account/preferences", "GET", undefined, token)).data.preferences.theme).toBe("dark");
+    expect((await request("/api/account/reading-progress", "GET", undefined, token)).data.count).toBe(0);
+  });
+
   it("validates reading progress and only saves the authenticated user's data", async () => {
     const alice = await register("progress@example.test");
     const bob = await register("other-progress@example.test");
